@@ -6,7 +6,7 @@ import { RefreshCw } from 'lucide-react';
 export function PullToRefresh({
   enabled = true,
   onRefresh,
-  threshold = 120,
+  threshold = 150,
 }: {
   enabled?: boolean;
   onRefresh?: () => void | Promise<void>;
@@ -14,6 +14,8 @@ export function PullToRefresh({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const startYRef = useRef<number | null>(null);
+  const startXRef = useRef<number | null>(null);
+  const targetRef = useRef<EventTarget | null>(null);
   const pullDistanceRef = useRef(0);
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -24,26 +26,67 @@ export function PullToRefresh({
     const container = document.body;
     if (!container) return;
 
+    const DEAD_ZONE_PX = 28;
+    const DAMPING = 0.45;
+
+    const hasScrolledAncestor = (target: EventTarget | null): boolean => {
+      let node = target instanceof HTMLElement ? target : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.dataset?.noPullToRefresh !== undefined) return true;
+        const style = window.getComputedStyle(node);
+        const overflowY = style.overflowY;
+        if (
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight + 2 &&
+          node.scrollTop > 0
+        ) {
+          return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
     const resetPull = () => {
       startYRef.current = null;
+      startXRef.current = null;
+      targetRef.current = null;
       pullDistanceRef.current = 0;
       setPullDistance(0);
     };
 
     const onTouchStart = (event: TouchEvent) => {
-      if (window.scrollY > 0 || isRefreshing) return;
+      if (event.touches.length !== 1 || window.scrollY > 0 || isRefreshing) return;
+      if (hasScrolledAncestor(event.target)) return;
       const touch = event.touches[0];
       startYRef.current = touch.clientY;
+      startXRef.current = touch.clientX;
+      targetRef.current = event.target;
     };
 
     const onTouchMove = (event: TouchEvent) => {
-      if (startYRef.current === null || window.scrollY > 0 || isRefreshing) return;
+      if (startYRef.current === null || startXRef.current === null || event.touches.length !== 1) {
+        resetPull();
+        return;
+      }
+      if (window.scrollY > 0 || isRefreshing || hasScrolledAncestor(targetRef.current)) {
+        resetPull();
+        return;
+      }
 
       const touch = event.touches[0];
-      const delta = touch.clientY - startYRef.current;
+      const deltaY = touch.clientY - startYRef.current;
+      const deltaX = touch.clientX - startXRef.current;
 
-      if (delta > 0) {
-        const next = Math.min(delta * 0.65, threshold * 1.5);
+      // Cancel if user is scrolling up or swiping horizontally
+      if (deltaY <= 0 || Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (pullDistanceRef.current > 0) resetPull();
+        return;
+      }
+
+      const effectiveDelta = deltaY - DEAD_ZONE_PX;
+      if (effectiveDelta > 0) {
+        const next = Math.min(effectiveDelta * DAMPING, threshold * 1.4);
         pullDistanceRef.current = next;
         setPullDistance(next);
       }

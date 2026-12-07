@@ -204,6 +204,8 @@ export const InputBar = memo(function InputBar({
       budget: budget ? `${budget}FCFA` : ""
     });
     setInput("");
+    setBottleSize("");
+    setBudget("");
   }, [input, isStreaming, disabled, onSend, setInput, bottleSize, budget]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -260,6 +262,7 @@ export const InputBar = memo(function InputBar({
                     <option value="30">30ml</option>
                     <option value="50">50ml</option>
                     <option value="100">100ml</option>
+                    <option value="200">200ml</option>
                   </select>
                   <ChevronDown size={10} className="absolute right-2 pointer-events-none text-neutral-400" />
                 </div>

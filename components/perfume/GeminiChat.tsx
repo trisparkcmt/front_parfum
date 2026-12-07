@@ -26,7 +26,7 @@ import { InputBar } from './InputBar';
 import ColorPicker from '@/components/ui/ColorPicker';
 import { ProductDetailModal } from '@/components/ui/ProductDetailModal';
 import { API_ROOT } from '@/services/api';
-import { api, labService as apiLabService } from '@/services/apiService';
+import { api, labService as apiLabService, shopService } from '@/services/apiService';
 import { labService } from '@/services/labService';
 import { useCartStore } from '@/store/useCartStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -565,11 +565,29 @@ function extractAiResponseFromMetadata(metadata?: Record<string, unknown>): Part
   return null;
 }
 
+interface BottleInfo {
+  id: number | string;
+  nom?: string;
+  prix_unitaire?: string | number;
+  contenance_ml?: number;
+}
+
+function extractBottlesList(res: unknown): BottleInfo[] {
+  if (Array.isArray(res)) return res as BottleInfo[];
+  if (res && typeof res === 'object') {
+    const obj = res as { results?: unknown; resultats?: unknown };
+    if (Array.isArray(obj.results)) return obj.results as BottleInfo[];
+    if (Array.isArray(obj.resultats)) return obj.resultats as BottleInfo[];
+  }
+  return [];
+}
+
 function buildCompositionFromAiResponse(
   aiData: AiResponse,
   essences: Array<{ id: string; name: string; pricePerMl: number; backendId?: number; lotEssenceId?: number; itemType?: 'essence' | 'ingredient'; color?: string; inStock?: boolean }>,
   createdBy: string | number | undefined,
-  defaultName: string
+  defaultName: string,
+  bottles: BottleInfo[] = []
 ): CustomComposition | undefined {
   let totalPrice = 0;
   let totalMl = 0;
@@ -579,16 +597,19 @@ function buildCompositionFromAiResponse(
     aiData.essences_pre_faites.forEach(item => {
       let essence = essences.find(
         e => e.id === String(item.id) ||
+          (e.backendId !== undefined && Number(e.backendId) === Number(item.id)) ||
           (e.lotEssenceId && item.lot_essence_id && String(e.lotEssenceId) === String(item.lot_essence_id)) ||
-          e.name === item.nom ||
-          String((e as unknown as { nom?: string }).nom || '') === item.nom
+          (item.nom && e.name === item.nom) ||
+          (item.nom && String((e as unknown as { nom?: string }).nom || '') === item.nom)
       );
+
+      const itemPricePerMl = Number(item.prix_par_ml || 0);
 
       if (!essence) {
         essence = {
           id: String(item.id),
-          name: item.nom,
-          pricePerMl: Number(item.prix_par_ml || 0),
+          name: item.nom || `Essence #${item.id}`,
+          pricePerMl: itemPricePerMl,
           inStock: true,
           backendId: item.id,
           lotEssenceId: item.lot_essence_id,
@@ -599,9 +620,14 @@ function buildCompositionFromAiResponse(
 
       if (!essence) return;
 
-      compositionEssences.push({ essence: essence as any, quantityMl: item.quantite_ml });
-      totalPrice += Number(item.prix_total_quantite || 0);
-      totalMl += item.quantite_ml;
+      const quantityMl = Number(item.quantite_ml || 0);
+      const unitPricePerMl = itemPricePerMl > 0 ? itemPricePerMl : Number(essence.pricePerMl || 0);
+      const explicitLineTotal = Number(item.prix_total_quantite || 0);
+      const linePrice = explicitLineTotal > 0 ? explicitLineTotal : unitPricePerMl * quantityMl;
+
+      compositionEssences.push({ essence: essence as any, quantityMl });
+      totalPrice += linePrice;
+      totalMl += quantityMl;
     });
   } else if (aiData.ingredients_sur_mesure && aiData.ingredients_sur_mesure.length > 0) {
     aiData.ingredients_sur_mesure.forEach(item => {
@@ -612,7 +638,7 @@ function buildCompositionFromAiResponse(
       ) || (item.id !== undefined && item.nom ? {
         id: String(item.id),
         name: item.nom,
-        pricePerMl: 0,
+        pricePerMl: Number((item as { prix_par_ml?: number | string }).prix_par_ml || 0),
         backendId: item.id,
         itemType: 'ingredient' as const,
         color: '#C5A059',
@@ -621,30 +647,37 @@ function buildCompositionFromAiResponse(
       if (essence) {
         const quantityMl = Number(item.quantityMl ?? item.quantite_ml ?? 0);
         if (quantityMl <= 0) return;
+        const unitPrice = Number(essence.pricePerMl || (item as { prix_par_ml?: number | string }).prix_par_ml || 0);
+        const explicitTotal = Number((item as { prix_total_quantite?: number | string }).prix_total_quantite || 0);
         compositionEssences.push({ essence: essence as any, quantityMl });
-        totalPrice += Number(essence.pricePerMl || 0) * quantityMl;
+        totalPrice += explicitTotal > 0 ? explicitTotal : unitPrice * quantityMl;
         totalMl += quantityMl;
       }
     });
   }
 
-  const bottle = typeof aiData.flacon === 'object' && aiData.flacon !== null ? aiData.flacon : undefined;
-  if (bottle) totalPrice += Number(bottle.prix_unitaire || 0);
+  const bottleObj = typeof aiData.flacon === 'object' && aiData.flacon !== null ? aiData.flacon : undefined;
+  const bottleId = getAiBottleId(aiData.flacon);
+  const matchedBottle = bottleId ? bottles.find(b => Number(b.id) === bottleId) : undefined;
+  const bottlePrice = Number(bottleObj?.prix_unitaire ?? matchedBottle?.prix_unitaire ?? 0);
+  if (bottlePrice > 0) totalPrice += bottlePrice;
+
+  const bottleName = bottleObj?.nom || matchedBottle?.nom;
 
   const composition = compositionEssences.length > 0 ? {
     id: generateId(),
-    name: bottle?.nom
-      ? `${defaultName} (${bottle.nom})`
+    name: bottleName
+      ? `${defaultName} (${bottleName})`
       : defaultName,
     essences: compositionEssences,
     totalMl,
-    totalPrice,
+    totalPrice: Math.round(totalPrice),
     createdBy: String(createdBy || 'guest'),
     createdAt: new Date().toISOString(),
     isAiGenerated: true,
   } as CustomComposition : undefined;
 
-  const bottleCapacity = bottle?.contenance_ml ?? aiData.quantite_demandee_ml;
+  const bottleCapacity = bottleObj?.contenance_ml ?? matchedBottle?.contenance_ml ?? aiData.quantite_demandee_ml;
   if (bottleCapacity && composition) {
     (composition as (CustomComposition & { bottleSizeMl?: number })).bottleSizeMl = bottleCapacity;
   }
@@ -1228,6 +1261,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [essences, setEssences] = useState<EssenceClient[]>([]);
+  const [bottles, setBottles] = useState<BottleInfo[]>([]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const { addProduct, addComposition } = useCartStore();
@@ -1265,6 +1299,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
 
   useEffect(() => {
     labService.getEssences().then(setEssences).catch(err => console.error('Failed to load essences:', err));
+    shopService.getBottles().then(res => setBottles(extractBottlesList(res))).catch(err => console.error('Failed to load bottles:', err));
   }, []);
 
   useEffect(() => {
@@ -1273,7 +1308,11 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
       try {
         const conv = await apiLabService.getIAConversations();
         if (conv && conv.messages && conv.messages.length > 0) {
-          const allEssences = await labService.getEssences();
+          const [allEssences, bottlesRes] = await Promise.all([
+            labService.getEssences(),
+            shopService.getBottles().catch(() => []),
+          ]);
+          const allBottles = extractBottlesList(bottlesRes);
           const historyMsgs: ChatMessage[] = await Promise.all(
             conv.messages.map(async (m) => {
               const displayText = typeof m.content === 'string' ? m.content : '';
@@ -1289,7 +1328,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
                 const suggestions = await resolveSuggestionsFromMetadata(m.metadata);
                 const aiDataFromMetadata = extractAiResponseFromMetadata(m.metadata);
                 const aiData = aiDataFromMetadata as AiResponse | null;
-                const composition = aiData ? buildCompositionFromAiResponse(aiData, allEssences, user?.id, t.creationIa) : undefined;
+                const composition = aiData ? buildCompositionFromAiResponse(aiData, allEssences, user?.id, t.creationIa, allBottles) : undefined;
 
                 return {
                   ...baseMessage,
@@ -1374,7 +1413,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
 
       const response: AiResponse = apiResponse.data;
 
-      const composition = buildCompositionFromAiResponse(response, essences, user?.id, t.creationIa);
+      const composition = buildCompositionFromAiResponse(response, essences, user?.id, t.creationIa, bottles);
       setMessages(prev => [...prev, { id: generateId(), role: 'ai', text: response.message, aiData: response, composition, animateText: true }]);
     } catch (error: unknown) {
       const axiosError = error as { name?: string; response?: { status?: number } };
@@ -1426,7 +1465,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
       <div
         ref={chatAreaRef}
         className="flex-1 overflow-y-auto pr-1 space-y-6 scroll-smooth"
-        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', overscrollBehaviorY: 'contain' }}
       >
         <style dangerouslySetInnerHTML={{ __html: `div::-webkit-scrollbar { display: none !important; }` }} />
 
