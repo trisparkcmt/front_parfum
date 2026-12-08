@@ -118,10 +118,22 @@ export default function FlashSales() {
       // Otherwise fetch the full essence (including produits_finis) first
       setEssenceLoading(true);
       try {
-        const fullProduct = await productService.getProductById(product.essence_id ? String(product.essence_id) : product.id);
-        setSelectedEssence(fullProduct ?? product);
-      } catch {
-        setSelectedEssence(product);
+        const essenceId = product.essence_id ?? product.id;
+        const fullProduct = await productService.getProductById(String(essenceId), 'essence');
+        if (!fullProduct?.produits_finis?.length) {
+          addToast(
+            isEn ? 'Unable to load oil formats. Please try again.' : 'Impossible de charger les formats de cette huile. Réessayez.',
+            'error'
+          );
+          return;
+        }
+        setSelectedEssence(fullProduct);
+      } catch (error) {
+        console.error('[FlashSales] Failed to load oil formats:', error);
+        addToast(
+          isEn ? 'Unable to load oil formats. Please try again.' : 'Impossible de charger les formats de cette huile. Réessayez.',
+          'error'
+        );
       } finally {
         setEssenceLoading(false);
       }

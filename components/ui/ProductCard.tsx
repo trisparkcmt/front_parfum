@@ -167,6 +167,11 @@ export function ProductCard({
   };
 
   const hasReduction = !!(product.originalPrice && product.taux_reduction && parseFloat(product.taux_reduction) > 0);
+  const showPriceFrom =
+    isEssenceProduct &&
+    (product.produits_finis?.length
+      ? true
+      : product.category === 'huile' && product.taille_ml === undefined);
 
   return (
     <div className={cn('group relative flex h-full flex-col', className)}>
@@ -307,7 +312,7 @@ export function ProductCard({
 
         {/* Price — always one line, mt-auto pushes it away from name */}
         <p className=" text-sm font-medium sm:text-md text-foreground">
-          {isEssenceProduct && product.produits_finis && product.produits_finis.length > 0 ? (
+          {showPriceFrom ? (
             <span className="text-gold">
               {t('price_from', { defaultValue: 'À partir de' })} {formatPrice(product.price)}
             </span>
