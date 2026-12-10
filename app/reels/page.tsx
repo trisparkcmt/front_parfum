@@ -1,5 +1,5 @@
-import Script from 'next/script';
 import { Metadata } from 'next';
+import ReelsClient from './ReelsClient';
 
 export const metadata: Metadata = {
   title: 'Nos Reels TikTok | Accessoires Exclusifs',
@@ -22,16 +22,7 @@ export default function ReelsPage() {
         </p>
       </div>
 
-      {/* Elfsight Widget Container */}
-      <div className="flex-grow w-full rounded-2xl overflow-hidden bg-background">
-        <div className="elfsight-app-a0e592ca-ab39-497f-b9de-40b8b75fd819" data-elfsight-app-lazy></div>
-      </div>
-
-      {/* Load the Elfsight platform script securely using Next.js Script */}
-      <Script 
-        src="https://elfsightcdn.com/platform.js" 
-        strategy="lazyOnload" 
-      />
+      <ReelsClient />
     </div>
   );
 }
