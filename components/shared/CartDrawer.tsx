@@ -5,12 +5,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingBag, X, Plus, Minus, Trash2, ArrowRight, Package } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
-import AppImage from '@/components/ui/AppImage';
 import { useCartStore } from '@/store/useCartStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useToastStore } from '@/store/useToastStore';
 import { ProductDetailModal } from '@/components/ui/ProductDetailModal';
 import { HuileDetailModal } from '@/components/ui/HuileDetailModal';
+import { CartLineImage } from '@/components/shared/CartLineImage';
 import { getCartLineTarget } from '@/lib/utils';
 import type { CartLine } from '@/store/useCartStore';
 
@@ -47,17 +47,14 @@ function CartLineItem({
         onClick={() => onOpenProduct(line)}
         className={`w-16 h-16 rounded-xl overflow-hidden ${isDark ? 'bg-white/5' : 'bg-black/5'} flex-shrink-0 flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity`}
       >
-        {line.image ? (
-          <AppImage
-            src={line.image}
-            alt={line.nom}
-            width={64}
-            height={64}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Package size={20} className="text-foreground/30" />
-        )}
+        <CartLineImage
+          line={line}
+          alt={line.nom}
+          width={64}
+          height={64}
+          className="w-full h-full object-cover"
+          fallback={<Package size={20} className="text-foreground/30" />}
+        />
       </div>
 
       {/* Details */}

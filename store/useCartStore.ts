@@ -75,6 +75,38 @@ function isDiffuseurProduct(product: any): boolean {
   );
 }
 
+const finishedEssenceImageFallbacks = new Map<number, string>();
+
+function extractLineImage(line: any): string | undefined {
+  return (
+    line.image ||
+    line.image_principale ||
+    line.image_url ||
+    line.essence_image ||
+    line.detail_produit?.image_principale ||
+    line.detail_produit?.image ||
+    line.detail_produit?.essence?.image_principale ||
+    line.detail_produit?.essence?.image ||
+    line.essence_details?.image_principale ||
+    line.essence_details?.image ||
+    line.produit_details?.image_principale ||
+    line.produit_details?.image ||
+    line.parfum_details?.image_principale ||
+    line.parfum_details?.image ||
+    line.accessoire_details?.image_principale ||
+    line.accessoire_details?.image ||
+    line.diffuseur_details?.image_principale ||
+    line.diffuseur_details?.image ||
+    (line.produit_fini_essence != null
+      ? finishedEssenceImageFallbacks.get(Number(line.produit_fini_essence))
+      : undefined) ||
+    (line.detail_produit?.id != null
+      ? finishedEssenceImageFallbacks.get(Number(line.detail_produit.id))
+      : undefined) ||
+    undefined
+  );
+}
+
 function normalizeCartData(cartData: any): CartData {
   if (!cartData) return cartData;
 
@@ -83,6 +115,7 @@ function normalizeCartData(cartData: any): CartData {
     type: line.type ?? line.type_ligne ?? line.ligne_type ?? fallbackType,
     id: line.id ?? line.ligne_id ?? 0,
     nom: line.nom || line.nom_snapshot || line.produit_details?.nom || line.parfum_details?.nom || line.accessoire_details?.nom || line.diffuseur_details?.nom || 'Produit',
+    image: extractLineImage(line),
     quantite: Number(line.quantite ?? 1),
     prix_unitaire_snapshot: Number(line.prix_unitaire_snapshot ?? line.prix_snapshot ?? line.prix_calcule ?? 0),
     sous_total: Number(line.sous_total ?? (Number(line.prix_unitaire_snapshot ?? line.prix_snapshot ?? line.prix_calcule ?? 0) * Number(line.quantite ?? 1))),
@@ -170,7 +203,7 @@ interface CartState {
   addPerfume: (parfumId: number, quantite?: number) => Promise<void>;
   addAccessory: (accessoireId: number, quantite?: number) => Promise<void>;
   addDiffuseur: (diffuseurId: number, quantite?: number) => Promise<void>;
-  addFinishedEssence: (produitId: number, quantite?: number) => Promise<void>;
+  addFinishedEssence: (produitId: number, quantite?: number, fallbackImage?: string) => Promise<void>;
   addCustomPerfume: (parfumPersoId: number, quantite?: number, noteClient?: string, options?: { silent?: boolean }) => Promise<void>;
   addCustomEssence: (essencePersoId: number, quantite?: number) => Promise<void>;
   addDirectComposition: (data: {
@@ -313,7 +346,10 @@ export const useCartStore = create<CartState>()(
         }
       },
 
-      addFinishedEssence: async (produitId, quantite = 1) => {
+      addFinishedEssence: async (produitId, quantite = 1, fallbackImage) => {
+        if (fallbackImage) {
+          finishedEssenceImageFallbacks.set(Number(produitId), fallbackImage);
+        }
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -518,9 +554,10 @@ export const useCartStore = create<CartState>()(
           );
         } catch (error: any) {
           const errorMsg =
-            error.response?.data?.detail || 'Code promo invalide';
+            error.response?.data?.detail ||
+            getLocalizedToast('Promo code could not be applied', 'Impossible d’appliquer le code promo');
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to remove promo code', 'Impossible de retirer le code promo'), 'error');
+          addToast(errorMsg, 'error');
         }
       },
 
@@ -616,7 +653,8 @@ export const useCartStore = create<CartState>()(
         } else if (category === 'accessory') {
           return get().addAccessory(product.id, quantite);
         } else if (category === 'huile' || category === 'produit-fini-essence' || product.taille_ml !== undefined) {
-          return get().addFinishedEssence(Number(product.id), quantite);
+          const fallbackImage = product.images?.[0] || product.image || product.image_principale;
+          return get().addFinishedEssence(Number(product.id), quantite, fallbackImage);
         } else {
           // Default to accessory if category unclear
           return get().addAccessory(product.id, quantite);

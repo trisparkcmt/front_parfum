@@ -8,7 +8,6 @@
  * a comprehensive overview of selected items and facilitating the checkout process.
  */
 import { useState } from 'react';
-import AppImage from '@/components/ui/AppImage';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -28,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { CartLineImage } from '@/components/shared/CartLineImage';
 import { useCartStore } from '@/store/useCartStore';
 import { useToastStore } from '@/store/useToastStore';
 import {
@@ -51,14 +51,17 @@ function cx(...classes: (string | boolean | undefined)[]) {
   return classes.filter(Boolean).join(' ');
 }
 
-function itemTypeLabel(type: string) {
+function itemTypeLabel(type: string, isEn: boolean) {
+  if (type === 'produit-fini-essence') {
+    return isEn ? 'Perfume oil' : 'Huile de parfum';
+  }
   const map = PRODUCT_CATEGORY_LABELS as Record<string, string> | undefined;
   return map?.[type] ?? type.replace(/-/g, ' ');
 }
 
 export default function CartPage() {
   const { t, i18n } = useTranslation();
-  const isEn = i18n.language?.startsWith('en');
+  const isEn = Boolean(i18n.language?.startsWith('en'));
 
   const router = useRouter();
   const { isAuthenticated, user } = useAuthStore();
@@ -471,15 +474,19 @@ export default function CartPage() {
                     onClick={() => handleOpenItem(item)}
                     className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xl bg-foreground/5 border border-foreground/10 overflow-hidden relative cursor-pointer hover:opacity-80 transition-opacity"
                   >
-                    {item.image ? (
-                      <AppImage src={item.image} alt={item.nom} fill className="object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center px-1">
-                        <span className="text-[9px] text-gold font-semibold text-center uppercase tracking-wide leading-tight">
-                          {itemTypeLabel(item.type)}
-                        </span>
-                      </div>
-                    )}
+                    <CartLineImage
+                      line={item}
+                      alt={item.nom}
+                      fill
+                      className="object-cover"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center px-1">
+                          <span className="text-[9px] text-gold font-semibold text-center uppercase tracking-wide leading-tight">
+                            {itemTypeLabel(item.type, isEn)}
+                          </span>
+                        </div>
+                      }
+                    />
                   </div>
 
                   {/* Details */}
@@ -487,7 +494,7 @@ export default function CartPage() {
                     <div className="flex justify-between items-start gap-3">
                       <div className="min-w-0">
                         <p className="text-[11px] text-gold font-semibold mb-1 uppercase tracking-widest">
-                          {itemTypeLabel(item.type)}
+                          {itemTypeLabel(item.type, isEn)}
                         </p>
                         <h3
                           onClick={() => handleOpenItem(item)}
@@ -599,22 +606,21 @@ export default function CartPage() {
                         onChange={(e) => updateFormField('deliveryCity', e.target.value)}
                         disabled={isLoading || isProcessing}
                         id="field-deliveryCity"
+                        className="rounded-xl bg-foreground/5 border-foreground/10 text-sm"
                       />
                       {formErrors.deliveryCity && (
                         <p className="text-xs text-red-500">{formErrors.deliveryCity}</p>
                       )}
-                      <div className="relative">
-                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground/40" size={14} />
-                        <input
-                          type="text"
-                          placeholder={t('delivery_location_placeholder', { defaultValue: isEn ? 'Neighborhood, area, landmark...' : 'Quartier, point de repère...' })}
-                          value={form.deliveryLocation}
-                          onChange={(e) => updateFormField('deliveryLocation', e.target.value)}
-                          className="w-full bg-foreground/5 border border-foreground/10 rounded-xl pl-9 pr-4 py-2.5 text-sm text-foreground outline-none focus:border-gold transition-all"
-                          disabled={isLoading || isProcessing}
-                          id="field-deliveryLocation"
-                        />
-                      </div>
+                      <Input
+                        label={t('delivery_location', { defaultValue: isEn ? 'Delivery location' : 'Quartier / lieu' })}
+                        placeholder={t('delivery_location_placeholder', { defaultValue: isEn ? 'Neighborhood, area, landmark...' : 'Quartier, point de repère...' })}
+                        value={form.deliveryLocation}
+                        onChange={(e) => updateFormField('deliveryLocation', e.target.value)}
+                        disabled={isLoading || isProcessing}
+                        id="field-deliveryLocation"
+                        icon={<MapPin size={14} />}
+                        className="rounded-xl bg-foreground/5 border-foreground/10 text-sm"
+                      />
                       {formErrors.deliveryLocation && (
                         <p className="text-xs text-red-500">{formErrors.deliveryLocation}</p>
                       )}
