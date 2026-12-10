@@ -16,6 +16,17 @@ type FlashTab = "all" | "newest" | "popular" | "men" | "women";
 
 const GENDERLESS_COUNTS_AS_BOTH = true;
 
+function isOilProduct(product: Product): boolean {
+  return (
+    product.category === 'huile' ||
+    product.category === 'produit-fini-essence' ||
+    product.essence_id !== undefined ||
+    product.taille_ml !== undefined ||
+    product.produits_finis !== undefined ||
+    product.prix_par_ml !== undefined
+  );
+}
+
 export default function FlashSales() {
   const { t, i18n } = useTranslation();
   const isEn = i18n.language?.startsWith("en");
@@ -47,8 +58,8 @@ export default function FlashSales() {
           productService.getHotsellerPerfumes().catch(() => []),
         ]);
         if (active) {
-          setBestsellers(fetchedBestsellers);
-          setHotsellers(fetchedHotsellers);
+          setBestsellers(fetchedBestsellers.filter((product) => !isOilProduct(product)));
+          setHotsellers(fetchedHotsellers.filter((product) => !isOilProduct(product)));
         }
       } catch (error) {
         console.error("[FlashSales] Failed to fetch products:", error);

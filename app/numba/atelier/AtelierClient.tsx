@@ -1474,6 +1474,9 @@ function AtelierContent() {
                       <div key={item.id} className="group flex items-center justify-between py-3 px-4 sm:p-5 bg-[var(--t-surface)] transition-all hover:bg-foreground/[0.02]">
                         <div className="flex items-center gap-4">
                           <div className="max-w-[120px] sm:max-w-[200px]">
+                            <p className="text-[9px] leading-tight text-foreground/20 mb-0.5 select-none">
+                              {i18n.language === 'en' ? 'inspired by' : 'inspiré de'}
+                            </p>
                             <h4 className={`text-sm font-medium tracking-wide transition-colors ${sel ? 'text-gold' : 'text-foreground/80 group-hover:text-gold'}`}>
                               {item.name}
                             </h4>
