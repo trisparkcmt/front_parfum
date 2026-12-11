@@ -161,6 +161,7 @@ export interface Product {
   createdAt: string;
   image_principale?: string;
   image_supp_1?: string;
+  video?: string;
   isCustomComposition?: boolean;
   // Diffuseur-specific
   type_technologie?: string;

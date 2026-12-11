@@ -24,6 +24,7 @@
 
 import Link from 'next/link';
 import AppImage from '@/components/ui/AppImage';
+import { LazyProductVideo } from '@/components/ui/LazyProductVideo';
 import { Heart, ShoppingBag, Share2, ImageOff } from 'lucide-react';
 import { cn, formatPrice, sharePage, resolveImageUrl, isProductSoldOut } from '@/lib/utils';
 import type { Product } from '@/types';
@@ -40,6 +41,7 @@ interface ProductCardProps {
   className?: string;
   /** If true, renders a "Notify me" button instead of "Add to Cart" */
   soldOut?: boolean;
+  showVideo?: boolean;
   /**
    * When provided, clicking the card image or product name calls this callback
    * instead of navigating to the product URL. Used by the shop catalog to open
@@ -55,6 +57,7 @@ export function ProductCard({
   isFavorite,
   className,
   soldOut = false,
+  showVideo = false,
   onCardClick,
 }: ProductCardProps) {
   const { t, i18n } = useTranslation();
@@ -91,6 +94,10 @@ export function ProductCard({
   const mainImage = productImage;
   const secondImage = product.image_supp_1 || (product.images && product.images[1]) || '';
   const mainImageSrc = productImage ? resolveImageUrl(productImage) : '';
+  const productVideoSrc =
+    showVideo && product.category === 'accessory' && product.video
+      ? resolveImageUrl(product.video)
+      : '';
 
   const productUrl = isDiffuseur
     ? `/shop/diffuseurs?product=${encodeURIComponent(product.slug || product.id)}&type=diffuseur`
@@ -202,8 +209,18 @@ export function ProductCard({
             </div>
           ) : null}
 
-          {/* Main image or placeholder */}
-          {mainImage ? (
+          {/* Product video loads when its card scrolls into view */}
+          {productVideoSrc ? (
+            <LazyProductVideo
+              src={productVideoSrc}
+              poster={mainImageSrc || undefined}
+              alt={product.name}
+              className={cn(
+                'h-full w-full object-cover',
+                isSoldOut && 'blur-[3px] grayscale-[30%] opacity-85'
+              )}
+            />
+          ) : mainImage ? (
             <AppImage
               src={mainImageSrc}
               alt={product.name}
@@ -227,7 +244,7 @@ export function ProductCard({
           )}
 
           {/* Secondary image crossfade */}
-          {mainImage && secondImage && (
+          {!productVideoSrc && mainImage && secondImage && (
             <AppImage
               src={resolveImageUrl(secondImage)}
               alt={`${product.name} - vue 2`}

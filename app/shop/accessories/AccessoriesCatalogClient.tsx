@@ -404,6 +404,7 @@ function AccessoriesShop({ initialProducts = [] }: { initialProducts?: Product[]
               >
                 <ProductCard
                   product={product}
+                  showVideo
                   onAddToCart={handleAddToCart}
                   onToggleFavorite={handleToggleFavorite}
                   isFavorite={isFavorite(product.id)}

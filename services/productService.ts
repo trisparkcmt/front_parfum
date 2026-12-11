@@ -288,6 +288,7 @@ export function mapBackendDiffuseurToProduct(p: any): Product {
     slug: p.slug || String(p.id),
     createdAt: p.date_creation || new Date().toISOString(),
     image_principale: p.image_principale || images[0],
+    video: p.video || undefined,
     type_technologie: p.type_technologie,
     is_new: p.est_nouveau,
     is_bestseller: p.est_bestseller,
@@ -345,6 +346,7 @@ export function mapBackendAccessoryToProduct(p: any): Product {
     createdAt: p.date_creation || new Date().toISOString(),
     image_principale: p.image_principale || images[0],
     image_supp_1: p.image_supp_1 || images[1],
+    video: p.video || undefined,
     tags: normalizeProductTags(p.tags),
     is_favori: p.is_favori,
     relatedProducts: Array.isArray(p.produits_similaires)

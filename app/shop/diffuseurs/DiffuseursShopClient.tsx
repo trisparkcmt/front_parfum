@@ -338,6 +338,7 @@ function DiffuseursShopContent() {
                 isFavorite={isFavorite(product.id, 'diffuseur')}
                 viewMode="grid"
                 index={i}
+                showVideo
                 onCardClick={openProductModal}
               />
             ))}

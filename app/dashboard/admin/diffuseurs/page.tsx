@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Search, Plus, Edit2, Trash2, Loader2, Wifi, Zap, Tag, DollarSign, Boxes, Settings2, AlertCircle, X } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Loader2, Wifi, Zap, Tag, DollarSign, Boxes, Settings2, AlertCircle, X, Video } from 'lucide-react';
 import { InlineCell } from '@/components/admin/InlineCell';
 import { TablePagination } from '@/components/admin/TablePagination';
 import { adminService } from '@/services/apiService';
@@ -15,6 +15,7 @@ import { SlideOver } from '@/components/ui/SlideOver';
 import { useTranslation } from 'react-i18next';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { MultiImageUpload } from '@/components/MultiImageUpload';
+import { VideoUploadField } from '@/components/admin/VideoUploadField';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 
@@ -275,6 +276,10 @@ export default function DiffuseursAdminPage() {
     image_supp_4: null,
   });
   const [existingImages, setExistingImages] = useState<Partial<Record<'image_principale' | 'image_supp_1' | 'image_supp_2' | 'image_supp_3' | 'image_supp_4', string | null>>>({});
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoRemoved, setVideoRemoved] = useState(false);
+  const [videoInitial, setVideoInitial] = useState<string | null>(null);
+  const [videoUploadKey, setVideoUploadKey] = useState(0);
   const { addToast } = useToastStore();
 
   // ── Server-side pagination state ──────────────────────────────────────────
@@ -361,6 +366,10 @@ export default function DiffuseursAdminPage() {
       image_supp_4: null,
     });
     setExistingImages({});
+    setVideoFile(null);
+    setVideoRemoved(false);
+    setVideoInitial(null);
+    setVideoUploadKey((key) => key + 1);
     setShowModal(true);
   };
 
@@ -395,6 +404,10 @@ export default function DiffuseursAdminPage() {
       image_supp_3: item.image_supp_3 || null,
       image_supp_4: item.image_supp_4 || null,
     });
+    setVideoFile(null);
+    setVideoRemoved(false);
+    setVideoInitial(item.video || null);
+    setVideoUploadKey((key) => key + 1);
     setShowModal(true);
   };
 
@@ -436,6 +449,11 @@ export default function DiffuseursAdminPage() {
           formData.append(key, file);
         }
       });
+      if (videoFile) {
+        formData.append('video', videoFile);
+      } else if (videoRemoved) {
+        formData.append('video', '');
+      }
       Object.entries(existingImages).forEach(([key, url]) => {
         if (editing && url === null && editing[key] && !(imageFiles[key] instanceof File)) {
           formData.append(key, '');
@@ -1012,6 +1030,18 @@ export default function DiffuseursAdminPage() {
               initialImages={existingImages}
               onExistingImagesChange={(changes) => setExistingImages((previous) => ({ ...previous, ...changes }))}
               onImagesChange={(images) => setImageFiles(images)}
+            />
+          </FormSection>
+
+          <FormSection title={isEn ? 'Product video' : 'Vidéo produit'} icon={<Video size={11} />}>
+            <VideoUploadField
+              key={videoUploadKey}
+              initialVideo={videoInitial}
+              isEn={isEn}
+              onChange={(file, removed) => {
+                setVideoFile(file);
+                setVideoRemoved(removed);
+              }}
             />
           </FormSection>
 

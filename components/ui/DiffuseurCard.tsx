@@ -25,6 +25,7 @@ interface DiffuseurCardProps {
   viewMode?: 'grid' | 'horizontal';
   index?: number;
   onCardClick?: (product: Product) => void;
+  showVideo?: boolean;
 }
 
 // Small technology → icon map. Falls back gracefully for unknown values.
@@ -46,6 +47,7 @@ export function DiffuseurCard({
   viewMode = 'grid',
   index = 0,
   onCardClick,
+  showVideo = false,
 }: DiffuseurCardProps) {
   const { t } = useTranslation();
   const { addToast } = useToastStore();
@@ -60,6 +62,7 @@ export function DiffuseurCard({
         onToggleFavorite={onToggleFavorite}
         isFavorite={isFavorite}
         onCardClick={onCardClick}
+        showVideo={showVideo}
         className="w-full"
       />
     );

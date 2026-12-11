@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, Plus, Edit2, Trash2, Loader2, SlidersHorizontal, X, Tag, Layers, Palette, DollarSign, Boxes, AlertCircle, ChevronDown } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Loader2, SlidersHorizontal, X, Tag, Layers, Palette, DollarSign, Boxes, AlertCircle, ChevronDown, Video } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { shopService, adminService, boutiqueService } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
@@ -9,6 +9,7 @@ import { useCatalogPermissions } from '@/hooks/useCatalogPermissions';
 import CatalogAccessNotice from '@/components/catalog/CatalogAccessNotice';
 import { extractCatalogList, fetchAllCatalogPages, extractCatalogMeta } from '@/lib/catalogUtils';
 import { MultiImageUpload } from '@/components/MultiImageUpload';
+import { VideoUploadField } from '@/components/admin/VideoUploadField';
 import { CreateCategoryModal } from '@/components/CreateCategoryModal';
 import { useAuthStore } from '@/store/useAuthStore';
 import AppImage from '@/components/ui/AppImage';
@@ -250,6 +251,10 @@ export default function AccessoriesPage() {
     image_supp_4: null,
   });
   const [existingImages, setExistingImages] = useState<Partial<Record<'image_principale' | 'image_supp_1' | 'image_supp_2' | 'image_supp_3' | 'image_supp_4', string | null>>>({});
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoRemoved, setVideoRemoved] = useState(false);
+  const [videoInitial, setVideoInitial] = useState<string | null>(null);
+  const [videoUploadKey, setVideoUploadKey] = useState(0);
   const [accessoryTypes, setAccessoryTypes] = useState<any[]>([]);
   const [tagTypes, setTagTypes] = useState<Array<{ id: number; nom: string; slug?: string }>>([]);
   const [tagValues, setTagValues] = useState<Record<number, string>>({});
@@ -394,6 +399,10 @@ export default function AccessoriesPage() {
       image_supp_4: null,
     });
     setExistingImages({});
+    setVideoFile(null);
+    setVideoRemoved(false);
+    setVideoInitial(null);
+    setVideoUploadKey((key) => key + 1);
     setTagValues({});
     setShowModal(true);
   };
@@ -435,6 +444,10 @@ export default function AccessoriesPage() {
       image_supp_3: acc.image_supp_3 || null,
       image_supp_4: acc.image_supp_4 || null,
     });
+    setVideoFile(null);
+    setVideoRemoved(false);
+    setVideoInitial(acc.video || null);
+    setVideoUploadKey((key) => key + 1);
     const nextTagValues: Record<number, string> = {};
     (Array.isArray((acc as any).tags) ? (acc as any).tags : []).forEach((tag: any) => {
       const tagId = Number(tag.tag ?? tag.id ?? 0);
@@ -496,6 +509,11 @@ export default function AccessoriesPage() {
         formData.append(key, file);
       }
     });
+    if (videoFile) {
+      formData.append('video', videoFile);
+    } else if (videoRemoved) {
+      formData.append('video', '');
+    }
     Object.entries(existingImages).forEach(([key, url]) => {
       if (editingAccessory && url === null) formData.append(key, '');
     });
@@ -1445,6 +1463,21 @@ export default function AccessoriesPage() {
               onExistingImagesChange={(changes) => setExistingImages(prev => ({ ...prev, ...changes }))}
               onImagesChange={(images) => setImageFiles(images)}
             />
+            <div className="mt-6 border-t border-white/8 pt-5">
+              <p className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-gold/75">
+                <Video size={12} />
+                {isEn ? 'Product video' : 'Vidéo produit'}
+              </p>
+              <VideoUploadField
+                key={videoUploadKey}
+                initialVideo={videoInitial}
+                isEn={isEn}
+                onChange={(file, removed) => {
+                  setVideoFile(file);
+                  setVideoRemoved(removed);
+                }}
+              />
+            </div>
           </div>
         </div>
       </SlideOver>

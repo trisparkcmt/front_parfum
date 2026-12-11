@@ -465,6 +465,7 @@ export default function AccessoriesShop() {
                >
                 <ProductCard
                   product={product}
+                  showVideo
                   onAddToCart={handleAddToCart}
                   onToggleFavorite={handleToggleFavorite}
                   isFavorite={isFavorite(product.id, 'accessory')}
