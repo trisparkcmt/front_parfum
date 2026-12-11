@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { partnerService } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { setPartnerApplicationPending } from '@/lib/partnerApplicationState';
 import { Loader2, UserPlus, UploadCloud } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
@@ -11,6 +13,7 @@ const promoCodePattern = /^[A-Za-z0-9_-]{3,50}$/;
 export default function ApplyPrestatairePage() {
   const router = useRouter();
   const addToast = useToastStore((s) => s.addToast);
+  const user = useAuthStore((s) => s.user);
   const [loading, setLoading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -69,6 +72,7 @@ export default function ApplyPrestatairePage() {
       payload.append('code_promo', normalizedPromoCode);
 
       await partnerService.applyAsPartner(payload);
+      if (user?.id) setPartnerApplicationPending(user.id, true);
       addToast('Votre demande a été envoyée avec succès !', 'success');
       router.push('/dashboard/profile');
     } catch (err: unknown) {

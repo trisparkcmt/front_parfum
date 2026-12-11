@@ -14,6 +14,7 @@ const MAX_VIDEO_DURATION_SECONDS = 5;
 
 export function VideoUploadField({ initialVideo, isEn = false, onChange }: VideoUploadFieldProps) {
   const [preview, setPreview] = useState<string | null>(initialVideo || null);
+  const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const localPreviewUrl = useRef<string | null>(null);
   const validationRequest = useRef(0);
@@ -36,24 +37,43 @@ export function VideoUploadField({ initialVideo, isEn = false, onChange }: Video
     setError(null);
     const requestId = ++validationRequest.current;
     const objectUrl = URL.createObjectURL(file);
+    if (localPreviewUrl.current) URL.revokeObjectURL(localPreviewUrl.current);
+    localPreviewUrl.current = objectUrl;
+    setPreview(objectUrl);
+    setFileName(file.name);
+    onChange(file, false);
+
     const video = document.createElement('video');
     video.preload = 'metadata';
 
-    video.onloadedmetadata = () => {
-      const duration = video.duration;
+    const rejectFile = (message: string) => {
       video.onloadedmetadata = null;
       video.onerror = null;
       video.removeAttribute('src');
       video.load();
 
+      if (requestId !== validationRequest.current) return;
+      if (localPreviewUrl.current === objectUrl) localPreviewUrl.current = null;
+      URL.revokeObjectURL(objectUrl);
+      setPreview(initialVideo || null);
+      onChange(null, false);
+      setError(message);
+    };
+
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+
       if (requestId !== validationRequest.current) {
+        video.onloadedmetadata = null;
+        video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
         URL.revokeObjectURL(objectUrl);
         return;
       }
 
-      if (!Number.isFinite(duration) || duration > MAX_VIDEO_DURATION_SECONDS) {
-        URL.revokeObjectURL(objectUrl);
-        setError(
+      if (Number.isFinite(duration) && duration > MAX_VIDEO_DURATION_SECONDS) {
+        rejectFile(
           isEn
             ? 'The video must be no longer than 5 seconds.'
             : 'La vidéo ne doit pas dépasser 5 secondes.'
@@ -61,10 +81,17 @@ export function VideoUploadField({ initialVideo, isEn = false, onChange }: Video
         return;
       }
 
-      if (localPreviewUrl.current) URL.revokeObjectURL(localPreviewUrl.current);
-      localPreviewUrl.current = objectUrl;
-      setPreview(objectUrl);
-      onChange(file, false);
+      video.onloadedmetadata = null;
+      video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      if (!Number.isFinite(duration)) {
+        setError(
+          isEn
+            ? 'The duration could not be checked in this browser; the server will validate it.'
+            : 'La durée ne peut pas être vérifiée par ce navigateur ; le serveur la validera.'
+        );
+      }
     };
 
     video.onerror = () => {
@@ -72,9 +99,12 @@ export function VideoUploadField({ initialVideo, isEn = false, onChange }: Video
       video.onerror = null;
       video.removeAttribute('src');
       video.load();
-      URL.revokeObjectURL(objectUrl);
       if (requestId === validationRequest.current) {
-        setError(isEn ? 'The video could not be read.' : 'Impossible de lire cette vidéo.');
+        setError(
+          isEn
+            ? 'The duration could not be checked in this browser; the server will validate it.'
+            : 'La durée ne peut pas être vérifiée par ce navigateur ; le serveur la validera.'
+        );
       }
     };
 
@@ -88,6 +118,7 @@ export function VideoUploadField({ initialVideo, isEn = false, onChange }: Video
       localPreviewUrl.current = null;
     }
     setPreview(null);
+    setFileName(null);
     setError(null);
     onChange(null, true);
   };
@@ -112,24 +143,29 @@ export function VideoUploadField({ initialVideo, isEn = false, onChange }: Video
       {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
       {previewSrc ? (
-        <div className="relative overflow-hidden rounded-lg border border-white/10 bg-black">
-          <video
-            src={previewSrc}
-            controls
-            muted
-            playsInline
-            preload="metadata"
-            className="max-h-56 w-full object-contain"
-          />
-          <button
-            type="button"
-            onClick={handleRemove}
-            aria-label={isEn ? 'Remove video' : 'Supprimer la vidéo'}
-            className="absolute right-2 top-2 rounded-full bg-black/70 p-2 text-white transition-colors hover:bg-red-600"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
+        <>
+          <div className="relative overflow-hidden rounded-lg border border-white/10 bg-black">
+            <video
+              src={previewSrc}
+              controls
+              muted
+              playsInline
+              preload="metadata"
+              className="max-h-56 w-full object-contain"
+            />
+            <button
+              type="button"
+              onClick={handleRemove}
+              aria-label={isEn ? 'Remove video' : 'Supprimer la vidéo'}
+              className="absolute right-2 top-2 rounded-full bg-black/70 p-2 text-white transition-colors hover:bg-red-600"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+          <p className="truncate text-[11px] text-foreground/50">
+            {fileName || preview?.split('/').pop() || ''}
+          </p>
+        </>
       ) : (
         <div className="flex items-center gap-2 text-[11px] text-foreground/40">
           <Video size={14} />

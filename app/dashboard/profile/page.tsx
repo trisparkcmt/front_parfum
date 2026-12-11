@@ -11,7 +11,7 @@ import {
   User, Mail, Phone, MapPin, Calendar, Edit2, Lock,
   Globe, Sun, Moon, Palette, ChevronRight, LogOut, Loader2,
   LayoutGrid, ShoppingCart, Sparkles, BadgeCheck, Download,
-  Heart, Info, MoreHorizontal, ShieldCheck,
+  Heart, Info, MoreHorizontal,
   X,
 } from 'lucide-react';
 
@@ -24,6 +24,7 @@ import { api } from '@/services/api';
 import { authService, boutiqueService, partnerService } from '@/services/apiService';
 import { attemptPWAInstall, isPWAInstalled as checkPWAInstalled, isIOS, isAndroid } from '@/lib/pwa';
 import { resolveImageUrl } from '@/lib/utils';
+import { getPartnerApplicationPending, setPartnerApplicationPending } from '@/lib/partnerApplicationState';
 
 import { BackButton } from '@/components/ui/BackButton';
 import { Modal } from '@/components/ui/Modal';
@@ -233,6 +234,7 @@ export default function ProfilePage() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showPWAHelp, setShowPWAHelp] = useState(false);
   const [showPartnerMenu, setShowPartnerMenu] = useState(false);
+  const [hasPendingPartnerApplication, setHasPendingPartnerApplication] = useState(false);
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [boutiqueAccess, setBoutiqueAccess] = useState<{ userId: string; allowed: boolean } | null>(null);
   const [deleteAccountQuestions, setDeleteAccountQuestions] = useState({
@@ -247,6 +249,19 @@ export default function ProfilePage() {
   const partnerMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isPWAInstalled = checkPWAInstalled();
+
+  useEffect(() => {
+    if (!user?.id) {
+      setHasPendingPartnerApplication(false);
+      return;
+    }
+    if (user.roles.includes('partner') || user.role === 'partner') {
+      setPartnerApplicationPending(user.id, false);
+      setHasPendingPartnerApplication(false);
+      return;
+    }
+    setHasPendingPartnerApplication(getPartnerApplicationPending(user.id));
+  }, [user?.id]);
 
   useEffect(() => {
     if (!showPartnerMenu) return;
@@ -368,6 +383,8 @@ export default function ProfilePage() {
 
     try {
       await partnerService.cancelPartnerApplication();
+      if (user?.id) setPartnerApplicationPending(user.id, false);
+      setHasPendingPartnerApplication(false);
       setShowPartnerMenu(false);
       addToast(isEn ? 'Partner application cancelled.' : 'Demande de partenariat annulée.', 'success');
     } catch (error: unknown) {
@@ -375,23 +392,6 @@ export default function ProfilePage() {
       addToast(
         errorDetails.response?.data?.detail ||
           (isEn ? 'Unable to cancel the application.' : 'Impossible d’annuler la demande.'),
-        'error'
-      );
-    }
-  };
-
-  const handleCancelBoutiqueApplication = async () => {
-    if (!window.confirm(isEn ? 'Cancel your pending shop application?' : 'Annuler votre demande d\'ouverture de boutique ?')) return;
-
-    try {
-      await boutiqueService.cancelApplication();
-      setShowPartnerMenu(false);
-      addToast(isEn ? 'Shop application cancelled.' : 'Demande de boutique annulée.', 'success');
-    } catch (error: unknown) {
-      const errorDetails = error as { response?: { data?: { detail?: string } } };
-      addToast(
-        errorDetails.response?.data?.detail ||
-          (isEn ? 'Unable to cancel the shop application.' : 'Impossible d\'annuler la demande de boutique.'),
         'error'
       );
     }
@@ -457,77 +457,60 @@ export default function ProfilePage() {
         {/* ============================================================ */}
         {/* LEFT / SIDEBAR COLUMN (4 cols on Desktop) - Identity & Profile */}
         {/* ============================================================ */}
-        <div className="nav:col-span-4 space-y-6 nav:sticky nav:top-6">
+        <div className="relative z-20 nav:col-span-4 space-y-6 nav:sticky nav:top-6">
           {/* USER PROFILE CARD */}
           <Panel className="p-6 relative">
-            {!isPartner && !isStaff && (
-              <div className="absolute right-3 top-3 z-10">
+            {!isStaff && (
+              <div className="absolute right-3 top-3 z-50">
                 <div ref={partnerMenuRef} className="relative">
                   <button
                     type="button"
                     onClick={() => setShowPartnerMenu((prev) => !prev)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full border border-foreground/10 bg-background text-foreground/60 transition hover:border-gold/30 hover:text-gold"
+                    className="relative z-50 flex h-8 w-8 items-center justify-center rounded-full border border-foreground/10 bg-background text-foreground/60 transition hover:border-gold/30 hover:text-gold"
                     aria-label={isEn ? 'More profile actions' : "Plus d'actions du profil"}
                   >
                     <MoreHorizontal size={16} />
                   </button>
 
                   {showPartnerMenu && (
-                    <div className="absolute right-0 top-10 w-64 rounded-xl border border-foreground/10 bg-background/95 p-2 shadow-2xl shadow-black/20 backdrop-blur-sm">
-                      {/* Become Partner */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPartnerMenu(false);
-                          router.push('/apply/prestataire');
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
-                      >
-                        <Sparkles size={14} className="text-gold shrink-0" />
-                        <div>
-                          <p className="font-medium">{t('become_partner', { defaultValue: isEn ? 'Become a Partner' : 'Devenir Prestataire' })}</p>
-                          <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Earn commissions on affiliated sales' : 'Gagnez des commissions sur vos ventes affiliées'}</p>
-                        </div>
-                      </button>
-
-                      <div className="h-px bg-foreground/10 my-1" />
-
-                      {/*
+                    <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-foreground/10 bg-background/95 p-2 shadow-2xl shadow-black/20 backdrop-blur-sm">
+                      {isPartner ? (
                         <button
                           type="button"
                           onClick={() => {
                             setShowPartnerMenu(false);
-                            router.push('/apply/boutique');
+                            router.push('/dashboard/partner');
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
                         >
-                          <ShieldCheck size={14} className="text-gold shrink-0" />
-                          <div>
-                            <p className="font-medium">{isEn ? 'Open a Shop' : 'Ouvrir une Boutique'}</p>
-                            <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Sell your perfumes & accessories online' : 'Vendez vos parfums & accessoires en ligne'}</p>
-                          </div>
+                          <Sparkles size={14} className="shrink-0 text-gold" />
+                          <span>{isEn ? 'Partner dashboard' : 'Espace prestataire'}</span>
                         </button>
-
-                        <div className="h-px bg-foreground/10 my-1" />
-
+                      ) : !hasPendingPartnerApplication ? (
                         <button
                           type="button"
-                          onClick={handleCancelBoutiqueApplication}
+                          onClick={() => {
+                            setShowPartnerMenu(false);
+                            router.push('/apply/prestataire');
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
+                        >
+                          <Sparkles size={14} className="text-gold shrink-0" />
+                          <div>
+                            <p className="font-medium">{t('become_partner', { defaultValue: isEn ? 'Become a Partner' : 'Devenir Prestataire' })}</p>
+                            <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Earn commissions on affiliated sales' : 'Gagnez des commissions sur vos ventes affiliées'}</p>
+                          </div>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleCancelPartnerApplication}
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-500/5"
                         >
                           <X size={14} />
-                          <span>{isEn ? 'Cancel shop application' : 'Annuler ma demande boutique'}</span>
+                          <span>{isEn ? 'Cancel partner application' : 'Annuler ma demande prestataire'}</span>
                         </button>
-                      */}
-
-                      <button
-                        type="button"
-                        onClick={handleCancelPartnerApplication}
-                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-500/5"
-                      >
-                        <X size={14} />
-                        <span>{isEn ? 'Cancel partner application' : 'Annuler ma demande prestataire'}</span>
-                      </button>
+                      )}
 
                     </div>
                   )}

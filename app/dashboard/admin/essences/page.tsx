@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { type LucideIcon,
   Search, Plus, Edit2, Trash2, Loader2,
-  ShoppingBag, RefreshCw, X, AlertCircle, Filter, Tablet, UploadCloud
+  ShoppingBag, RefreshCw, X, AlertCircle, Filter, Tablet
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { InlineCell } from '@/components/admin/InlineCell';
@@ -13,7 +13,6 @@ import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import AppImage from '@/components/ui/AppImage';
 import { CustomSelect } from '@/components/ui/CustomSelect';
-import { mapErrorToUserMessage, type ApiError } from '@/lib/errorMapper';
 import { labService, shopService } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
 import { useCatalogPermissions } from '@/hooks/useCatalogPermissions';
@@ -59,15 +58,6 @@ const T = {
     toast_delete_error: 'Erreur lors de la suppression', toast_patch_error: 'Erreur lors de la mise à jour',
     toast_bulk_ok: 'essence(s) supprimée(s)', toast_bulk_error: 'Erreur lors de la suppression en masse',
     essences_label: 'essence(s)',
-    global_image_title: 'Image globale des huiles',
-    global_image_description: 'Cette image sera appliquée comme image principale à toutes les essences.',
-    global_image_current: 'Image actuellement utilisée',
-    global_image_choose: 'Choisir une image',
-    global_image_none: 'Aucune image globale trouvée',
-    global_image_apply: 'Appliquer à toutes les essences',
-    global_image_saving: 'Application en cours…',
-    global_image_success: 'Image appliquée à toutes les essences',
-    global_image_error: 'Erreur lors de l’application de l’image',
   },
   en: {
     title: 'Essences', subtitle: 'Laboratory essential oil catalogue',
@@ -105,15 +95,6 @@ const T = {
     toast_delete_error: 'Error deleting', toast_patch_error: 'Error updating',
     toast_bulk_ok: 'essence(s) deleted', toast_bulk_error: 'Error during bulk delete',
     essences_label: 'essence(s)',
-    global_image_title: 'Global oil image',
-    global_image_description: 'This image will be applied as the main image for every essence.',
-    global_image_current: 'Image currently in use',
-    global_image_choose: 'Choose an image',
-    global_image_none: 'No global image found',
-    global_image_apply: 'Apply to all essences',
-    global_image_saving: 'Applying…',
-    global_image_success: 'Image applied to all essences',
-    global_image_error: 'Error applying the image',
   },
 } as const;
 type TKey = keyof typeof T.fr;
@@ -222,10 +203,6 @@ export default function EssencesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const { addToast } = useToastStore();
-  const [globalImage, setGlobalImage] = useState<string | null>(null);
-  const [globalImageFile, setGlobalImageFile] = useState<File | null>(null);
-  const [applyingGlobalImage, setApplyingGlobalImage] = useState(false);
-  const globalImageInputRef = useRef<HTMLInputElement>(null);
 
   // Match the backend page size.
   const [currentPage, setCurrentPage] = useState(1);
@@ -355,36 +332,12 @@ export default function EssencesPage() {
       setLoading(true);
       const allEssences = await labService.getEssences();
       setEssences(allEssences);
-      setGlobalImage(allEssences.find((essence) => essence.image_principale)?.image_principale || null);
     } catch {
       addToast(t('toast_load_error'), 'error');
     } finally {
       setLoading(false);
     }
   }, [addToast, t]);
-
-  const handleApplyGlobalImage = async () => {
-    if (!permissions.canUpdate || !globalImageFile) return;
-
-    try {
-      setApplyingGlobalImage(true);
-      const result = await labService.applyGlobalEssenceImage(globalImageFile);
-      setGlobalImage(result.image_principale);
-      setGlobalImageFile(null);
-      if (globalImageInputRef.current) globalImageInputRef.current.value = '';
-      addToast(
-        `${t('global_image_success')} (${result.essences_mises_a_jour})`,
-        'success'
-      );
-    } catch (error) {
-      addToast(
-        mapErrorToUserMessage(error as ApiError, isEn ? 'en' : 'fr') || t('global_image_error'),
-        'error'
-      );
-    } finally {
-      setApplyingGlobalImage(false);
-    }
-  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => void fetchData(), 0);
@@ -732,57 +685,6 @@ export default function EssencesPage() {
       </div>
 
       <CatalogAccessNotice permissions={permissions} resourceLabel="les essences" />
-
-      {permissions.canUpdate && (
-        <section className="flex flex-col gap-4 rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-white/5">
-              {globalImage ? (
-                <AppImage
-                  src={globalImage}
-                  alt={t('global_image_current')}
-                  width={80}
-                  height={80}
-                  fallbackSrc={null}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <ShoppingBag size={24} className="text-foreground/30" />
-              )}
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">{t('global_image_title')}</h2>
-              <p className="mt-1 text-xs text-foreground/50">{t('global_image_description')}</p>
-              <p className="mt-1 text-[11px] text-foreground/35">
-                {globalImage ? t('global_image_current') : t('global_image_none')}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-col gap-2 sm:min-w-64">
-            <label htmlFor="global-essence-image" className="text-xs font-medium text-foreground/70">
-              {t('global_image_choose')}
-            </label>
-            <input
-              ref={globalImageInputRef}
-              id="global-essence-image"
-              type="file"
-              accept="image/*"
-              disabled={applyingGlobalImage}
-              onChange={(event) => setGlobalImageFile(event.target.files?.[0] ?? null)}
-              className="w-full text-xs text-foreground/60 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:font-medium file:text-foreground hover:file:bg-white/15"
-            />
-            <button
-              type="button"
-              onClick={handleApplyGlobalImage}
-              disabled={!globalImageFile || applyingGlobalImage}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-3 py-2 text-xs font-semibold text-black transition-colors hover:bg-gold/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {applyingGlobalImage ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-              {applyingGlobalImage ? t('global_image_saving') : t('global_image_apply')}
-            </button>
-          </div>
-        </section>
-      )}
 
       {/* KPI Bordered Strip */}
       <div className="shadow-black/30 shadow-sm rounded-xl border border-white/10 bg-white/[0.02] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
