@@ -711,11 +711,6 @@ export default function PerfumesShopClient() {
       }).catch(() => {});
     }
 
-    const totalCount = items.reduce((s, it) => s + it.quantity, 0);
-    addToast(
-      t('added_to_cart'),
-      'success'
-    );
   };
 
   const handleToggleFavorite = (product: Product) => {

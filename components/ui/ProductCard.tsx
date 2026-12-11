@@ -88,11 +88,9 @@ export function ProductCard({
     product.produits_finis !== undefined ||
     product.prix_par_ml !== undefined;
   const productImage = product.image_principale || (product.images && product.images[0]) || '';
-  const mainImage = isEssenceProduct ? (productImage || '/huile.png') : productImage;
+  const mainImage = productImage;
   const secondImage = product.image_supp_1 || (product.images && product.images[1]) || '';
-  const mainImageSrc = isEssenceProduct
-    ? (productImage ? resolveImageUrl(productImage) : '/huile.png')
-    : productImage ? resolveImageUrl(productImage) : '';
+  const mainImageSrc = productImage ? resolveImageUrl(productImage) : '';
 
   const productUrl = isDiffuseur
     ? `/shop/diffuseurs?product=${encodeURIComponent(product.slug || product.id)}&type=diffuseur`

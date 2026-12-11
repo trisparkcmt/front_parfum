@@ -228,10 +228,16 @@ export default function ProductDetailClient({ id, initialProduct }: ProductDetai
       await addProduct(product, quantity);
     }
 
-    addToast(
-      isEn ? `${addedName} added to bag` : `${addedName} ajouté au panier`,
-      'success'
-    );
+    if (
+      product.category !== 'huile' &&
+      product.category !== 'produit-fini-essence' &&
+      product.produits_finis === undefined
+    ) {
+      addToast(
+        isEn ? `${addedName} added to bag` : `${addedName} ajouté au panier`,
+        'success'
+      );
+    }
 
     const { trackAddToCart } = await import('@/lib/gtag');
     trackAddToCart({
@@ -332,13 +338,6 @@ export default function ProductDetailClient({ id, initialProduct }: ProductDetai
       await addProduct(cartProduct, quantity);
     }
 
-    const totalCount = items.reduce((s, it) => s + it.quantity, 0);
-    addToast(
-      isEn
-        ? 'Added'
-        : 'Ajouté',
-      'success'
-    );
   };
 
   const noteEntries = product.notes

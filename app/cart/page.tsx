@@ -75,6 +75,7 @@ export default function CartPage() {
     removePromoCode,
     getTotalPrice,
     getSubtotal,
+    emptyCart,
     clearCart,
     syncCart,
   } = useCartStore();
@@ -207,13 +208,13 @@ export default function CartPage() {
     }
   };
 
-  const handleClearCart = () => {
+  const handleClearCart = async () => {
     if (allItems.length === 0) return;
     const confirmMessage = t('confirm_clear_cart', {
       defaultValue: isEn ? 'Clear the entire shopping cart?' : 'Vider entièrement le panier ?',
     });
     if (window.confirm(confirmMessage)) {
-      clearCart();
+      await emptyCart();
     }
   };
 

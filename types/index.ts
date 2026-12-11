@@ -820,6 +820,7 @@ export interface Essence {
   code_reference: string;
   description?: string;
   description_ia?: string;
+  image_principale?: string | null;
   fournisseur?: string;
   origine_pays?: string;
   concentration_max?: string;
@@ -1138,6 +1139,7 @@ export interface BoutiqueApplyPayload {
 
 export interface PrestataireApplyPayload {
   photo: File;
+  code_promo?: string | null;
 }
 
 

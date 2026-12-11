@@ -69,7 +69,8 @@ const dict = {
     creationIa: 'Création IA',
     toastError: 'Une erreur est survenue avec le Sommelier IA',
     technicalError: 'Désolé, je rencontre une difficulté technique. Veuillez réessayer dans quelques instants.',
-    resetSuccess: 'Résumé vidé avec succès.',
+    resetSuccess: 'Historique effacé avec succès.',
+    resetError: 'Impossible d’effacer tout l’historique de la conversation.',
     abortInfo: 'Demande IA annulée.',
     loadingHistory: 'Chargement de votre historique…',
     emptyTitle: 'Votre Sommelier IA',
@@ -127,6 +128,7 @@ const dict = {
     toastError: 'An error occurred with the AI Sommelier',
     technicalError: 'We encountered a technical glitch. Please try again shortly.',
     resetSuccess: 'Chat history cleared successfully.',
+    resetError: 'Unable to clear the complete chat history.',
     abortInfo: 'AI request canceled.',
     loadingHistory: 'Loading your consultation history…',
     emptyTitle: 'Your AI Fragrance Sommelier',
@@ -1260,6 +1262,7 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
+  const [isHistoryClearing, setIsHistoryClearing] = useState(false);
   const [essences, setEssences] = useState<EssenceClient[]>([]);
   const [bottles, setBottles] = useState<BottleInfo[]>([]);
 
@@ -1367,16 +1370,26 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
   }, []);
 
   const handleResetConversation = useCallback(async () => {
-    try {
-      const res = await apiLabService.resetIAChatSummary();
-      addToast(t.resetSuccess, 'success');
-    } catch (err: unknown) {
-      console.warn('Failed to reset AI chat summary:', err);
-    } finally {
+    setIsHistoryClearing(true);
+    const results = await Promise.allSettled([
+      apiLabService.clearIAConversations(),
+      apiLabService.resetIAChatSummary(),
+    ]);
+    const [conversationResult, summaryResult] = results;
+
+    if (conversationResult.status === 'fulfilled') {
       setMessages([]);
       onChatStarted?.(false);
     }
-  }, [addToast, onChatStarted, t.resetSuccess]);
+
+    if (conversationResult.status === 'fulfilled' && summaryResult.status === 'fulfilled') {
+      addToast(t.resetSuccess, 'success');
+    } else {
+      console.warn('Failed to clear complete AI chat history.');
+      addToast(t.resetError, 'error');
+    }
+    setIsHistoryClearing(false);
+  }, [addToast, onChatStarted, t.resetError, t.resetSuccess]);
 
   const handleAbort = useCallback(() => {
     if (abortControllerRef.current) {
@@ -1554,10 +1567,11 @@ export function GeminiChat({ onChatStarted }: GeminiChatProps) {
           <div className="flex-1 h-px bg-white/5" />
           <button
             onClick={handleResetConversation}
-            className="flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-foreground/30 hover:text-gold transition-colors font-bold"
+            disabled={isHistoryClearing}
+            className="flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-foreground/30 hover:text-gold transition-colors font-bold disabled:cursor-wait disabled:opacity-50"
           >
-            <RefreshCw size={10} />
-            {t.newChat}
+            {isHistoryClearing ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+            {isHistoryClearing ? t.loadingHistory : t.newChat}
           </button>
           <div className="flex-1 h-px bg-white/5" />
         </div>

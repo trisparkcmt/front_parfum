@@ -199,12 +199,6 @@ export function HuileDetailModal({ productId, initialProduct, onClose, onRelated
       } catch {}
     }
 
-    addToast(
-      isEn
-        ? 'Added'
-        : 'Ajouté',
-      'success'
-    );
   };
 
   const handleToggleFavorite = () => {

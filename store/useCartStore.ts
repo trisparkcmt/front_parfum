@@ -242,6 +242,7 @@ interface CartState {
   getDiscount: () => number;
   getShipping: () => number;
   getAllLines: () => CartLine[];
+  emptyCart: () => Promise<void>;
   clearCart: () => void;
 }
 
@@ -365,7 +366,7 @@ export const useCartStore = create<CartState>()(
             cart: normalizedCart,
             isLoading: false,
           });
-          addToast('Added', 'success');
+          addToast(getLocalizedToast('Added', 'Ajouté'), 'success');
         } catch (error: any) {
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'essence';
@@ -634,6 +635,52 @@ export const useCartStore = create<CartState>()(
           ...cart.lignes_parfums_perso,
           ...cart.lignes_essence_personnalisee,
         ];
+      },
+
+      emptyCart: async () => {
+        const state = get();
+        if (!state.cart) return;
+
+        const addToast = useToastStore.getState().addToast;
+        const lines = state.getAllLines();
+        let currentCart = state.cart;
+        set({ isLoading: true, error: null });
+
+        try {
+          for (const line of lines) {
+            const cartData = await cartService.removeCartLine(
+              line.type,
+              line.id,
+              state.panierId || undefined
+            );
+            currentCart = normalizeCartData(cartData);
+            set({
+              panierId: currentCart.id,
+              cart: currentCart,
+            });
+          }
+
+          if (currentCart.code_promo_applique) {
+            const cartData = await cartService.removePromoCode(
+              state.panierId || undefined
+            );
+            currentCart = normalizeCartData(cartData);
+          }
+
+          set({
+            panierId: currentCart.id,
+            cart: currentCart,
+            isLoading: false,
+            error: null,
+          });
+          addToast(getLocalizedToast('Cart emptied', 'Panier vidé'), 'success');
+        } catch (error: any) {
+          const errorMsg =
+            error.response?.data?.detail ||
+            getLocalizedToast('Unable to empty your cart', 'Impossible de vider le panier');
+          set({ error: errorMsg, isLoading: false });
+          addToast(errorMsg, 'error');
+        }
       },
 
       clearCart: () => {

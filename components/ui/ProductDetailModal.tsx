@@ -309,13 +309,6 @@ export function ProductDetailModal({
       };
       await addProduct(cartProduct, qty);
     }
-    const totalQty = items.reduce((s, it) => s + it.quantity, 0);
-    addToast(
-      isEn
-        ? 'Added'
-        : 'Ajouté',
-      'success'
-    );
   };
 
   // ── Derived ──────────────────────────────────────────────────────────────

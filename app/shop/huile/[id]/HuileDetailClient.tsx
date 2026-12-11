@@ -211,12 +211,6 @@ export default function HuileDetailClient({ id }: { id: string }) {
       } catch { /* ignore analytics */ }
     }
 
-    addToast(
-      isEn
-        ? 'Added'
-        : 'Ajouté',
-      'success'
-    );
   };
 
   const handleToggleFavorite = () => {

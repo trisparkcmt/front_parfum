@@ -366,7 +366,8 @@ export function mapBackendAccessoryToProduct(p: any): Product {
 
 // Helper to map backend finished essence to frontend Product model
 export function mapBackendFinishedEssenceToProduct(p: any): Product {
-  const images = collectProductImages(p);
+  const primaryImage = p.essence_details?.image_principale || p.essence?.image_principale || p.image_principale;
+  const images = collectProductImages({ ...p, image_principale: primaryImage });
   const currentPrice = parseFloat(p.prix_actuel || p.prix || '0');
   const originalPrice = parseFloat(p.prix_original || p.prix_promotionnel || p.prix || '0');
   const hasReduction = Boolean(p.en_promotion || (originalPrice > currentPrice && currentPrice > 0));
@@ -393,7 +394,7 @@ export function mapBackendFinishedEssenceToProduct(p: any): Product {
     slug: p.slug || (p.essence_slug || p.essence_details?.slug || String(p.essence || p.id)),
     isFeatured: p.est_bestseller || (p.ventes && p.ventes > 0) || false,
     createdAt: p.date_creation || new Date().toISOString(),
-    image_principale: p.image_principale || images[0],
+    image_principale: primaryImage || images[0],
     image_supp_1: p.image_supp_1 || images[1],
     tags: normalizeProductTags(p.tags),
     // Essence-specific

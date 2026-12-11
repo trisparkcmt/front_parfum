@@ -1062,6 +1062,25 @@ export const labService = {
     return response.data;
   },
 
+  clearIAConversations: async (): Promise<{ detail: string }> => {
+    const response = await api.delete('lab/ia-conversations/');
+    return response.data;
+  },
+
+  /**
+   * Apply one uploaded image as the main image for every essence.
+   */
+  applyGlobalEssenceImage: async (image: File): Promise<{
+    detail: string;
+    essences_mises_a_jour: number;
+    image_principale: string;
+  }> => {
+    const formData = new FormData();
+    formData.append('image', image);
+    const response = await api.post('lab/essences/appliquer-image-toutes/', formData);
+    return response.data;
+  },
+
   /**
    * Create a new essence — supports simple or full creation
    * (with initial_lot and produits_finis) via EssenceCreateFullSerializer (Admin)
@@ -1366,6 +1385,20 @@ export const boutiqueService = {
 
 export const partnerService = {
   /**
+   * Check whether an applicant-selected promo code is available.
+   */
+  checkPromoCode: async (codePromo: string): Promise<{
+    available: boolean;
+    code_promo: string | null;
+    detail: string;
+  }> => {
+    const response = await api.get('auth/prestataire/check-code-promo/', {
+      params: { code_promo: codePromo },
+    });
+    return response.data;
+  },
+
+  /**
    * Apply to become a partner/provider
    */
   applyAsPartner: async (data: PrestataireApplyPayload | FormData) => {
@@ -1374,6 +1407,9 @@ export const partnerService = {
       payload = new FormData();
       if (data.photo) {
         (payload as FormData).append('photo', data.photo);
+      }
+      if (data.code_promo) {
+        (payload as FormData).append('code_promo', data.code_promo);
       }
     }
     const response = await api.post('auth/prestataire/apply/', payload);
