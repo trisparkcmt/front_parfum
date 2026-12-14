@@ -46,6 +46,25 @@ function extractApiError(error: any, fallback: string): string {
   return parts.length > 0 ? parts.join(' · ') : fallback;
 }
 
+function getAddErrorToast(error: unknown): string {
+  const errorMessage = extractApiError(error, '').toLowerCase();
+  const isStockError =
+    errorMessage.includes('stock') ||
+    errorMessage.includes('rupture') ||
+    errorMessage.includes('insuffisant') ||
+    errorMessage.includes('available') ||
+    errorMessage.includes('disponible');
+
+  if (isStockError) {
+    return getLocalizedToast(
+      'No more stock is available for this product.',
+      'Il n’y a plus de stock disponible pour ce produit.'
+    );
+  }
+
+  return getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article');
+}
+
 function isDiffuseurProduct(product: any): boolean {
   const payload = product ?? {};
   const haystack = [
@@ -303,7 +322,7 @@ export const useCartStore = create<CartState>()(
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout du parfum';
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
@@ -328,7 +347,7 @@ export const useCartStore = create<CartState>()(
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'accessoire';
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
@@ -352,7 +371,7 @@ export const useCartStore = create<CartState>()(
         } catch (error: any) {
           const errorMsg = extractApiError(error, 'Erreur lors de l\'ajout du diffuseur');
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
@@ -382,7 +401,7 @@ export const useCartStore = create<CartState>()(
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'essence';
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
@@ -409,7 +428,7 @@ export const useCartStore = create<CartState>()(
         } catch (error: any) {
           const errorMsg = extractApiError(error, 'Erreur lors de l\'ajout du parfum personnalisé');
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
@@ -434,7 +453,7 @@ export const useCartStore = create<CartState>()(
         } catch (error: any) {
           const errorMsg = extractApiError(error, 'Erreur lors de l\'ajout de la composition');
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
           throw error;
         }
       },
@@ -460,7 +479,7 @@ export const useCartStore = create<CartState>()(
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'essence personnalisée';
           set({ error: errorMsg, isLoading: false });
-          addToast(getLocalizedToast('Unable to add item', 'Impossible d’ajouter l’article'), 'error');
+          addToast(getAddErrorToast(error), 'error');
         }
       },
 
