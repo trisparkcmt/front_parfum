@@ -184,6 +184,10 @@ export const CURRENCY_LOCALE = 'fr-CM';
 
 export const PRODUCT_CATEGORY_LABELS: Record<string, string> = {
   'accessory': 'Accessoire',
+  'accessoire': 'Accessoire',
+  'parfum': 'Parfum',
+  'diffuseur-parfum': 'Diffuseur',
+  'produit-fini-essence': 'Huile de parfum',
   'perfume-brand': 'Parfum de Marque',
   'perfume-dupe': 'Dupe',
   'numba-creation': 'Création Numba',

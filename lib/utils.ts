@@ -449,6 +449,29 @@ export interface CartLineTarget {
 }
 
 /**
+ * Return a localized human-readable label for a cart/order line type.
+ */
+export function getCartLineTypeLabel(type: string, isEn = false): string {
+  switch (type) {
+    case 'produit-fini-essence':
+    case 'huile':
+      return isEn ? 'Perfume Oil' : 'Huile de parfum';
+    case 'parfum':
+      return isEn ? 'Perfume' : 'Parfum';
+    case 'accessoire':
+      return isEn ? 'Accessory' : 'Accessoire';
+    case 'diffuseur-parfum':
+      return isEn ? 'Diffuser' : 'Diffuseur';
+    case 'parfum-personnalise':
+      return isEn ? 'Custom Perfume' : 'Parfum sur-mesure';
+    case 'essence-personnalisee':
+      return isEn ? 'Custom Oil' : 'Huile sur-mesure';
+    default:
+      return type.replace(/-/g, ' ');
+  }
+}
+
+/**
  * Resolve a cart line item to its corresponding modal target (product, huile, or custom).
  */
 export function getCartLineTarget(line: any): CartLineTarget | null {

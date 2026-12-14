@@ -11,7 +11,7 @@ import { useToastStore } from '@/store/useToastStore';
 import { ProductDetailModal } from '@/components/ui/ProductDetailModal';
 import { HuileDetailModal } from '@/components/ui/HuileDetailModal';
 import { CartLineImage } from '@/components/shared/CartLineImage';
-import { getCartLineTarget } from '@/lib/utils';
+import { getCartLineTarget, getCartLineTypeLabel } from '@/lib/utils';
 import type { CartLine } from '@/store/useCartStore';
 
 interface CartDrawerProps {
@@ -30,9 +30,13 @@ function CartLineItem({
   line: CartLine;
   onOpenProduct: (line: CartLine) => void;
 }) {
+  const { i18n } = useTranslation();
+  const isEn = Boolean(i18n.language?.startsWith('en'));
   const { updateQuantity, removeItem, isLoading } = useCartStore();
   const theme = useThemeStore((s) => s.theme);
   const isDark = theme === 'dark';
+  const qty = Number(line.quantite || 1);
+  const unitPrice = Number(line.prix_unitaire_snapshot || 0);
 
   return (
     <motion.div
@@ -59,6 +63,9 @@ function CartLineItem({
 
       {/* Details */}
       <div className="flex-1 min-w-0">
+        <p className="text-[9px] uppercase tracking-wider text-gold/80 font-semibold mb-0.5">
+          {getCartLineTypeLabel(line.type, isEn)}
+        </p>
         <p
           onClick={() => onOpenProduct(line)}
           className="text-xs font-semibold text-foreground leading-snug line-clamp-2 mb-1 cursor-pointer hover:text-gold transition-colors"
@@ -66,7 +73,7 @@ function CartLineItem({
           {line.nom}
         </p>
         <p className="text-[10px] text-gold font-mono">
-          {formatPrice(line.prix_unitaire_snapshot)}
+          {qty > 1 ? `${formatPrice(unitPrice)} × ${qty}` : formatPrice(unitPrice)}
         </p>
 
         {/* Qty controls */}
