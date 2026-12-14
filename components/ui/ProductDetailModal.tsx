@@ -307,8 +307,9 @@ export function ProductDetailModal({
         essence_id: Number(essence.id),
         createdAt: new Date().toISOString(),
       };
-      await addProduct(cartProduct, qty);
+      await addProduct(cartProduct, qty, { silent: true });
     }
+    addToast(isEn ? 'Added' : 'Ajouté', 'success');
   };
 
   // ── Derived ──────────────────────────────────────────────────────────────

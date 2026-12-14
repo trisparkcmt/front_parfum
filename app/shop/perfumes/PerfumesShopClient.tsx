@@ -699,7 +699,7 @@ export default function PerfumesShopClient() {
         createdAt: new Date().toISOString(),
       };
 
-      await addProduct(cartProduct, quantity);
+      await addProduct(cartProduct, quantity, { silent: true });
       import('@/lib/gtag').then(({ trackAddToCart }) => {
         trackAddToCart({
           id: cartProduct.id,
@@ -711,6 +711,7 @@ export default function PerfumesShopClient() {
       }).catch(() => {});
     }
 
+    addToast(isEn ? 'Added' : 'Ajouté', 'success');
   };
 
   const handleToggleFavorite = (product: Product) => {

@@ -192,13 +192,14 @@ export function HuileDetailModal({ productId, initialProduct, onClose, onRelated
         essence_id: Number(product.id),
         createdAt: new Date().toISOString(),
       };
-      await addProduct(cartProduct, quantity);
+      await addProduct(cartProduct, quantity, { silent: true });
       try {
         const { trackAddToCart } = await import('@/lib/gtag');
         trackAddToCart({ id: String(variant.id), name: cartProduct.name, price: variant.prix_actuel, category: 'Huile', quantity });
       } catch {}
     }
 
+    addToast(isEn ? 'Added' : 'Ajouté', 'success');
   };
 
   const handleToggleFavorite = () => {

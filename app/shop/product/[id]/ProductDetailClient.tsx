@@ -335,9 +335,10 @@ export default function ProductDetailClient({ id, initialProduct }: ProductDetai
         createdAt: new Date().toISOString(),
       };
 
-      await addProduct(cartProduct, quantity);
+      await addProduct(cartProduct, quantity, { silent: true });
     }
 
+    addToast(isEn ? 'Added' : 'Ajouté', 'success');
   };
 
   const noteEntries = product.notes

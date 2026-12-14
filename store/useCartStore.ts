@@ -203,7 +203,12 @@ interface CartState {
   addPerfume: (parfumId: number, quantite?: number) => Promise<void>;
   addAccessory: (accessoireId: number, quantite?: number) => Promise<void>;
   addDiffuseur: (diffuseurId: number, quantite?: number) => Promise<void>;
-  addFinishedEssence: (produitId: number, quantite?: number, fallbackImage?: string) => Promise<void>;
+  addFinishedEssence: (
+    produitId: number,
+    quantite?: number,
+    fallbackImage?: string,
+    options?: { silent?: boolean }
+  ) => Promise<void>;
   addCustomPerfume: (parfumPersoId: number, quantite?: number, noteClient?: string, options?: { silent?: boolean }) => Promise<void>;
   addCustomEssence: (essencePersoId: number, quantite?: number) => Promise<void>;
   addDirectComposition: (data: {
@@ -220,7 +225,11 @@ interface CartState {
   }, options?: { silent?: boolean }) => Promise<void>;
 
   // Legacy API compatibility
-  addProduct: (product: any, quantite?: number) => Promise<void>;
+  addProduct: (
+    product: any,
+    quantite?: number,
+    options?: { silent?: boolean }
+  ) => Promise<void>;
   addComposition: (composition: any) => Promise<void>;
 
   // Cart management
@@ -314,7 +323,7 @@ export const useCartStore = create<CartState>()(
             cart: normalizedCart,
             isLoading: false,
           });
-          addToast('Added', 'success');
+          addToast(getLocalizedToast('Added', 'Ajouté'), 'success');
         } catch (error: any) {
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'accessoire';
@@ -347,7 +356,7 @@ export const useCartStore = create<CartState>()(
         }
       },
 
-      addFinishedEssence: async (produitId, quantite = 1, fallbackImage) => {
+      addFinishedEssence: async (produitId, quantite = 1, fallbackImage, options) => {
         if (fallbackImage) {
           finishedEssenceImageFallbacks.set(Number(produitId), fallbackImage);
         }
@@ -366,7 +375,9 @@ export const useCartStore = create<CartState>()(
             cart: normalizedCart,
             isLoading: false,
           });
-          addToast(getLocalizedToast('Added', 'Ajouté'), 'success');
+          if (!options?.silent) {
+            addToast(getLocalizedToast('Added', 'Ajouté'), 'success');
+          }
         } catch (error: any) {
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'essence';
@@ -688,7 +699,7 @@ export const useCartStore = create<CartState>()(
       },
 
       // Legacy API compatibility - routes Product objects to appropriate endpoints
-      addProduct: async (product: any, quantite = 1) => {
+      addProduct: async (product: any, quantite = 1, options) => {
         if (isDiffuseurProduct(product)) {
           return get().addDiffuseur(Number(product.id), quantite);
         }
@@ -701,7 +712,12 @@ export const useCartStore = create<CartState>()(
           return get().addAccessory(product.id, quantite);
         } else if (category === 'huile' || category === 'produit-fini-essence' || product.taille_ml !== undefined) {
           const fallbackImage = product.images?.[0] || product.image || product.image_principale;
-          return get().addFinishedEssence(Number(product.id), quantite, fallbackImage);
+          return get().addFinishedEssence(
+            Number(product.id),
+            quantite,
+            fallbackImage,
+            options
+          );
         } else {
           // Default to accessory if category unclear
           return get().addAccessory(product.id, quantite);

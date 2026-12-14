@@ -198,7 +198,7 @@ export default function HuileDetailClient({ id }: { id: string }) {
         createdAt: new Date().toISOString(),
       };
 
-      await addProduct(cartProduct, quantity);
+      await addProduct(cartProduct, quantity, { silent: true });
       try {
         const { trackAddToCart } = await import('@/lib/gtag');
         trackAddToCart({
@@ -211,6 +211,7 @@ export default function HuileDetailClient({ id }: { id: string }) {
       } catch { /* ignore analytics */ }
     }
 
+    addToast(isEn ? 'Added' : 'Ajouté', 'success');
   };
 
   const handleToggleFavorite = () => {

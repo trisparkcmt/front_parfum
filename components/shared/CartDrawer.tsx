@@ -108,7 +108,9 @@ function CartLineItem({
 
       {/* Subtotal */}
       <div className="flex-shrink-0 text-right">
-        <p className="text-xs font-bold text-foreground">{formatPrice(line.sous_total)}</p>
+        <p className="text-xs font-bold text-foreground">
+          {formatPrice(line.prix_unitaire_snapshot * line.quantite)}
+        </p>
       </div>
     </motion.div>
   );
