@@ -13,7 +13,7 @@ import {
   LayoutDashboard, ShoppingCart, BarChart2, Users2,
   TrendingUp, Package, DollarSign, Truck,
   Sparkles, Gem, X, ChevronDown, Bell, FileText, Tag, Store,
-  ClipboardList, Tablet,
+  ClipboardList, Tablet, ShoppingBag,
 } from 'lucide-react';
 import { PerfumeIcon, EssenceIcon, DiffuseurIcon, LaptopIcon } from '@/components/icons/CustomIcons';
 
@@ -172,6 +172,11 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
       label: t('admin_nav_perfumes', { defaultValue: isEn ? 'Perfumes' : 'Parfums' }),
       icon: <PerfumeIcon size={18} />,
       href: '/dashboard/admin/perfume',
+    },
+    {
+      label: 'Retaille',
+      icon: <ShoppingBag size={18} />,
+      href: '/retaille',
     },
 
     {
