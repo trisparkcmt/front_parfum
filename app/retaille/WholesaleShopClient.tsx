@@ -1,17 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { Search, ShoppingBag, Package, Loader2, RefreshCw, Droplets } from 'lucide-react';
-import AppImage from '@/components/ui/AppImage';
+import { Search, ShoppingBag, Loader2, RefreshCw } from 'lucide-react';
+import { ProductCard } from '@/components/ui/ProductCard';
+import { ProductGridSkeleton } from '@/components/ui/Skeletons';
 import { formatPrice } from '@/lib/utils';
-import { API_ROOT } from '@/services/api';
-import { fetchAllCatalogPages } from '@/lib/catalogUtils';
+import { extractCatalogMeta } from '@/lib/catalogUtils';
 import { extractApiError } from '@/lib/apiError';
 import { shopService, type WholesaleConfiguration, type WholesaleEssenceFormat, type WholesalePriceCalculation } from '@/services/apiService';
 import { useCartStore } from '@/store/useCartStore';
 import { useToastStore } from '@/store/useToastStore';
 import { useTranslation } from 'react-i18next';
+import type { Product } from '@/types';
 
 type WholesaleProductType = 'parfum' | 'huile' | 'format_essence';
 
@@ -71,7 +71,7 @@ function toOil(record: Record<string, unknown>): WholesaleProduct | null {
   return {
     id,
     type: 'huile',
-    name: `${String(essence.nom ?? record.essence_nom ?? '')} - ${Number(record.taille_ml ?? 0)} ml`,
+    name: String(record.nom ?? essence.nom ?? record.essence_nom ?? ''),
     image: typeof record.image_principale === 'string' ? record.image_principale : undefined,
     price: Number(record.prix_actuel ?? record.prix_promotionnel ?? record.prix ?? 0),
     stock: readNumber(record.stock_disponible),
@@ -93,8 +93,8 @@ function toBulkFormat(format: WholesaleEssenceFormat): WholesaleProduct {
 }
 
 function productTypeLabel(type: WholesaleProductType, isEn: boolean) {
-  if (type === 'huile') return isEn ? 'Bottled oil' : 'Huile conditionnée';
-  if (type === 'format_essence') return isEn ? 'Bulk essence' : 'Essence en vrac';
+  if (type === 'huile') return isEn ? 'Perfume oil' : 'Huile de parfum';
+  if (type === 'format_essence') return isEn ? 'Essence' : 'Essence';
   return isEn ? 'Perfume' : 'Parfum';
 }
 
@@ -151,102 +151,96 @@ function WholesaleProductCard({
     }
   };
 
-  const image = product.image?.startsWith('http') ? product.image : product.image ? `${API_ROOT}${product.image}` : undefined;
   const totalPrice = calculation ? Number(calculation.total) : null;
+  const cardProduct: Product = {
+    id: String(product.id),
+    name: product.name,
+    description: '',
+    price: product.price,
+    category: product.type === 'parfum' ? 'perfume-brand' : 'huile',
+    images: product.image ? [product.image] : [],
+    image_principale: product.image,
+    brand: product.brand,
+    inStock: product.stock === undefined || product.stock > 0,
+    stock_quantite: product.stock,
+    volume: product.volumeMl ? `${product.volumeMl} ml` : undefined,
+    createdAt: '',
+  };
+  const categoryLabel = product.volumeMl
+    ? `${productTypeLabel(product.type, isEn)} • ${product.volumeMl.toLocaleString()} ml`
+    : productTypeLabel(product.type, isEn);
+  const actions = (
+    <div className="space-y-2.5">
+      <label className="flex items-center justify-between gap-3 text-xs text-foreground/60">
+        {isEn ? 'Quantity' : 'Quantité'}
+        <input
+          type="number"
+          min={1}
+          max={product.stock}
+          value={quantity}
+          onChange={event => {
+            setQuantity(Math.max(1, Number(event.target.value) || 1));
+            setCalculation(null);
+            setError('');
+          }}
+          className="w-20 rounded-md border border-white/10 bg-transparent px-2 py-1.5 text-right text-xs text-foreground outline-none focus:border-gold/50"
+        />
+      </label>
+
+      {calculation && (
+        <div className="rounded-md border border-gold/15 bg-gold/5 p-2 text-[10px]">
+          <div className="flex justify-between text-foreground/60">
+            <span>{isEn ? 'Unit price' : 'Prix unitaire'}</span>
+            <span>{formatPrice(Number(calculation.prix_unitaire))}</span>
+          </div>
+          <div className="mt-1 flex justify-between font-semibold text-gold">
+            <span>{isEn ? 'Total' : 'Total'}</span>
+            <span>{formatPrice(totalPrice || 0)}</span>
+          </div>
+          {Number(calculation.economie) > 0 && (
+            <p className="mt-1 text-emerald-400">
+              {isEn ? 'You save' : 'Économie'}: {formatPrice(Number(calculation.economie))}
+            </p>
+          )}
+          {!calculation.minimum_atteint_pour_ce_produit && (
+            <p className="mt-1 text-amber-400">
+              {isEn ? 'Wholesale minimum is checked across your cart at checkout.' : 'Le minimum de gros est vérifié sur l’ensemble du panier au paiement.'}
+            </p>
+          )}
+        </div>
+      )}
+
+      {error && <p className="text-[10px] text-red-400" role="alert">{error}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => void calculate()}
+          disabled={isCalculating || isAdding}
+          className="inline-flex items-center justify-center gap-1 rounded-md border border-white/10 px-2 py-2 text-[10px] font-semibold uppercase tracking-wide text-foreground/65 transition-colors hover:border-gold/35 hover:text-gold disabled:opacity-50"
+        >
+          {isCalculating && <Loader2 size={11} className="animate-spin" />}
+          {isEn ? 'Calculate' : 'Calculer'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void addToCart()}
+          disabled={isAdding || isCalculating}
+          className="inline-flex items-center justify-center gap-1 rounded-md border border-[var(--t-btn-ghost-border)] px-2 py-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--t-btn-ghost-text)] transition-colors hover:bg-[var(--t-btn-ghost-hover-bg)] hover:text-[var(--t-btn-ghost-hover-text)] disabled:opacity-50"
+        >
+          {isAdding ? <Loader2 size={11} className="animate-spin" /> : <ShoppingBag size={11} />}
+          {isEn ? 'Add' : 'Ajouter'}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] transition-colors hover:border-gold/30">
-      <div className="relative aspect-[4/3] bg-black/20">
-        {image ? (
-          <AppImage src={image} alt={product.name} fill className="object-cover" />
-        ) : (
-          <div className="flex h-full items-center justify-center text-gold/50">
-            {product.type === 'format_essence' ? <Droplets size={36} /> : <Package size={36} />}
-          </div>
-        )}
-        <span className="absolute left-3 top-3 rounded-full border border-gold/25 bg-background/90 px-2.5 py-1 text-[10px] font-semibold text-gold">
-          {productTypeLabel(product.type, isEn)}
-        </span>
-      </div>
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        <div>
-          <h2 className="line-clamp-2 text-sm font-semibold text-foreground">{product.name}</h2>
-          {product.brand && <p className="mt-1 text-xs text-foreground/40">{product.brand}</p>}
-          {product.volumeMl && product.type === 'format_essence' && (
-            <p className="mt-1 text-xs text-foreground/45">{product.volumeMl.toLocaleString()} ml / {isEn ? 'container' : 'contenant'}</p>
-          )}
-        </div>
-        <p className="text-sm font-bold text-gold">{formatPrice(product.price)}</p>
-        {product.stock !== undefined && (
-          <p className="text-[11px] text-foreground/40">
-            {isEn ? 'Available' : 'Disponible'}: {product.stock}
-            {product.type === 'format_essence' ? (isEn ? ' containers' : ' contenants') : ''}
-          </p>
-        )}
-        <div className="mt-auto space-y-3">
-          <label className="flex items-center justify-between gap-3 text-xs text-foreground/60">
-            {isEn ? 'Quantity' : 'Quantité'}
-            <input
-              type="number"
-              min={1}
-              max={product.stock}
-              value={quantity}
-              onChange={event => {
-                setQuantity(Math.max(1, Number(event.target.value) || 1));
-                setCalculation(null);
-                setError('');
-              }}
-              className="w-24 rounded-lg border border-white/10 bg-black/20 px-2.5 py-2 text-right text-sm text-foreground outline-none focus:border-gold/50"
-            />
-          </label>
-
-          {calculation && (
-            <div className="rounded-lg border border-gold/15 bg-gold/5 p-2.5 text-xs">
-              <div className="flex justify-between text-foreground/60">
-                <span>{isEn ? 'Unit price' : 'Prix unitaire'}</span>
-                <span>{formatPrice(Number(calculation.prix_unitaire))}</span>
-              </div>
-              <div className="mt-1 flex justify-between font-semibold text-gold">
-                <span>{isEn ? 'Total' : 'Total'}</span>
-                <span>{formatPrice(totalPrice || 0)}</span>
-              </div>
-              {Number(calculation.economie) > 0 && (
-                <p className="mt-1 text-emerald-400">
-                  {isEn ? 'You save' : 'Économie'}: {formatPrice(Number(calculation.economie))}
-                </p>
-              )}
-              {!calculation.minimum_atteint_pour_ce_produit && (
-                <p className="mt-1 text-amber-400">
-                  {isEn ? 'Wholesale minimum is checked across your cart at checkout.' : 'Le minimum de gros est vérifié sur l’ensemble du panier au paiement.'}
-                </p>
-              )}
-            </div>
-          )}
-
-          {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => void calculate()}
-              disabled={isCalculating || isAdding}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 px-2 py-2.5 text-[11px] font-semibold text-foreground/65 transition-colors hover:border-gold/35 hover:text-gold disabled:opacity-50"
-            >
-              {isCalculating && <Loader2 size={12} className="animate-spin" />}
-              {isEn ? 'Calculate' : 'Calculer'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void addToCart()}
-              disabled={isAdding || isCalculating}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-2 py-2.5 text-[11px] font-bold text-black transition-colors hover:bg-gold/85 disabled:opacity-50"
-            >
-              {isAdding ? <Loader2 size={12} className="animate-spin" /> : <ShoppingBag size={12} />}
-              {isEn ? 'Add' : 'Ajouter'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </article>
+    <ProductCard
+      product={cardProduct}
+      categoryLabelOverride={categoryLabel}
+      customActions={actions}
+      disableNavigation={product.type === 'format_essence'}
+    />
   );
 }
 
@@ -259,6 +253,11 @@ export default function WholesaleShopClient() {
   const [oils, setOils] = useState<WholesaleProduct[]>([]);
   const [bulkEssences, setBulkEssences] = useState<WholesaleProduct[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [perfumePage, setPerfumePage] = useState(1);
+  const [oilPage, setOilPage] = useState(1);
+  const [perfumeHasMore, setPerfumeHasMore] = useState(false);
+  const [oilHasMore, setOilHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [activeType, setActiveType] = useState<WholesaleProductType | 'tous'>('tous');
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
   const [search, setSearch] = useState('');
@@ -269,15 +268,21 @@ export default function WholesaleShopClient() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getPerfumes({ page, limit: 100 })),
-      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getFinishedEssences({ page })),
+      shopService.getPerfumes({ page: 1, limit: 50 }),
+      shopService.getFinishedEssences({ page: 1, limit: 50 }),
       shopService.getWholesaleEssenceFormats({ actif: true }),
       shopService.getPerfumeCategories(),
       shopService.getWholesaleConfiguration(),
     ]).then(([perfumeData, oilData, formats, categoryData, config]) => {
       if (!active) return;
-      setPerfumes(responseItems(perfumeData).map(toPerfume).filter((item): item is WholesaleProduct => item !== null));
-      setOils(responseItems(oilData).map(toOil).filter((item): item is WholesaleProduct => item !== null));
+      const perfumePageData = extractCatalogMeta<Record<string, unknown>>(perfumeData);
+      const oilPageData = extractCatalogMeta<Record<string, unknown>>(oilData);
+      setPerfumes(perfumePageData.items.map(toPerfume).filter((item): item is WholesaleProduct => item !== null));
+      setOils(oilPageData.items.map(toOil).filter((item): item is WholesaleProduct => item !== null));
+      setPerfumePage(1);
+      setOilPage(1);
+      setPerfumeHasMore(perfumePageData.pages > 1);
+      setOilHasMore(oilPageData.pages > 1);
       setBulkEssences(formats.map(toBulkFormat));
       setCategories(responseItems(categoryData)
         .map(row => ({ id: Number(row.id), nom: String(row.nom ?? '') }))
@@ -297,6 +302,52 @@ export default function WholesaleShopClient() {
     };
   }, [addToast, isEn, retryKey]);
 
+  const hasMoreProducts = activeType === 'parfum'
+    ? perfumeHasMore
+    : activeType === 'huile'
+      ? oilHasMore
+      : activeType === 'format_essence'
+        ? false
+        : perfumeHasMore || oilHasMore;
+
+  const loadMoreProducts = async () => {
+    if (isLoadingMore) return;
+    setIsLoadingMore(true);
+    try {
+      const loadPerfumes = (activeType === 'tous' || activeType === 'parfum') && perfumeHasMore;
+      const loadOils = (activeType === 'tous' || activeType === 'huile') && oilHasMore;
+      const nextPerfumePage = perfumePage + 1;
+      const nextOilPage = oilPage + 1;
+      const [perfumeData, oilData] = await Promise.all([
+        loadPerfumes
+          ? shopService.getPerfumes({ page: nextPerfumePage, limit: 50 })
+          : Promise.resolve(null),
+        loadOils
+          ? shopService.getFinishedEssences({ page: nextOilPage, limit: 50 })
+          : Promise.resolve(null),
+      ]);
+
+      if (perfumeData) {
+        const pageData = extractCatalogMeta<Record<string, unknown>>(perfumeData);
+        const nextProducts = pageData.items.map(toPerfume).filter((item): item is WholesaleProduct => item !== null);
+        setPerfumes(previous => [...previous, ...nextProducts.filter(item => !previous.some(existing => existing.id === item.id))]);
+        setPerfumePage(nextPerfumePage);
+        setPerfumeHasMore(nextPerfumePage < pageData.pages);
+      }
+      if (oilData) {
+        const pageData = extractCatalogMeta<Record<string, unknown>>(oilData);
+        const nextProducts = pageData.items.map(toOil).filter((item): item is WholesaleProduct => item !== null);
+        setOils(previous => [...previous, ...nextProducts.filter(item => !previous.some(existing => existing.id === item.id))]);
+        setOilPage(nextOilPage);
+        setOilHasMore(nextOilPage < pageData.pages);
+      }
+    } catch (error) {
+      addToast(extractApiError(error, isEn ? 'Unable to load more products.' : 'Impossible de charger plus de produits.'), 'error');
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   const products = useMemo(() => {
     const allProducts = activeType === 'parfum'
       ? perfumes
@@ -315,29 +366,25 @@ export default function WholesaleShopClient() {
   const typeTabs: { id: WholesaleProductType | 'tous'; label: string }[] = [
     { id: 'tous', label: isEn ? 'All products' : 'Tous les produits' },
     { id: 'parfum', label: isEn ? 'Perfumes' : 'Parfums' },
-    { id: 'huile', label: isEn ? 'Bottled oils' : 'Huiles conditionnées' },
-    { id: 'format_essence', label: isEn ? 'Bulk essences' : 'Essences en vrac' },
+    { id: 'huile', label: isEn ? 'Perfume oils' : 'Huiles de parfum' },
+    { id: 'format_essence', label: isEn ? 'Essences' : 'Essences' },
   ];
 
   return (
-    <main className="min-h-screen bg-background px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl space-y-8">
-        <header className="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+    <div className="mx-auto min-h-screen max-w-7xl px-4 py-12 pt-24 sm:px-6 lg:px-8 lg:pt-32">
+      <div className="space-y-8">
+        <header className="mb-6 flex flex-col gap-4">
+          <div className="space-y-2">
             <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-gold">
               {isEn ? 'Professional catalogue' : 'Catalogue professionnel'}
             </p>
-            <h1 className="mt-2 font-display text-3xl font-bold text-foreground sm:text-4xl">
+            <h1 className="font-serif text-3xl font-bold text-foreground sm:text-4xl">
               {isEn ? 'Wholesale shop' : 'Boutique grossiste'}
             </h1>
-            <p className="mt-2 max-w-2xl text-sm text-foreground/55">
-              {isEn ? 'Browse perfumes, bottled oils and bulk essences with tiered pricing.' : 'Découvrez parfums, huiles conditionnées et essences en vrac avec leurs tarifs dégressifs.'}
+            <p className="max-w-3xl text-sm leading-relaxed text-foreground/70 sm:text-base">
+              {isEn ? 'Browse perfumes, perfume oils and essences with tiered pricing.' : 'Découvrez parfums, huiles de parfum et essences avec leurs tarifs dégressifs.'}
             </p>
           </div>
-          <Link href="/cart" className="inline-flex items-center justify-center gap-2 rounded-xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm font-semibold text-gold transition-colors hover:bg-gold/15">
-            <ShoppingBag size={16} />
-            {isEn ? 'View cart' : 'Voir le panier'}
-          </Link>
         </header>
 
         {configuration && (
@@ -347,33 +394,42 @@ export default function WholesaleShopClient() {
               <p className="mt-1 text-lg font-bold text-gold">{configuration.minimum_parfums} {isEn ? 'units' : 'unités'}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground/40">{isEn ? 'Bottled oils minimum' : 'Minimum huiles conditionnées'}</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground/40">{isEn ? 'Perfume oil minimum' : 'Minimum huiles de parfum'}</p>
               <p className="mt-1 text-lg font-bold text-gold">{configuration.minimum_huiles} {isEn ? 'bottles' : 'flacons'}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground/40">{isEn ? 'Bulk essence minimum' : 'Minimum essences en vrac'}</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground/40">{isEn ? 'Essence minimum' : 'Minimum essences'}</p>
               <p className="mt-1 text-lg font-bold text-gold">{configuration.minimum_essences_ml.toLocaleString()} ml</p>
             </div>
           </section>
         )}
 
         <div className="space-y-4">
-          <div className="flex gap-2 overflow-x-auto border-b border-white/10 pb-1">
-            {typeTabs.map(tab => (
-              <button
-                type="button"
-                key={tab.id}
-                onClick={() => {
-                  setActiveType(tab.id);
-                  setActiveCategory(null);
-                }}
-                className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
-                  activeType === tab.id ? 'border-gold text-gold' : 'border-transparent text-foreground/50 hover:text-foreground'
-                }`}
+          <div className="flex flex-col items-center">
+            <div className="relative mb-4 w-full max-w-xl">
+              <div className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 w-8 rounded-l-2xl bg-gradient-to-r from-background to-transparent" />
+              <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-10 w-8 rounded-r-2xl bg-gradient-to-l from-background to-transparent" />
+              <div
+                className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/5 bg-foreground/5 p-1"
+                style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
-                {tab.label}
-              </button>
-            ))}
+                {typeTabs.map(tab => (
+                  <button
+                    type="button"
+                    key={tab.id}
+                    onClick={() => {
+                      setActiveType(tab.id);
+                      setActiveCategory(null);
+                    }}
+                    className={`flex-shrink-0 whitespace-nowrap rounded-xl px-5 py-2.5 text-xs font-bold uppercase tracking-wider transition-all duration-300 ${
+                      activeType === tab.id ? 'bg-gold text-black shadow-lg' : 'text-foreground/60 hover:bg-foreground/10 hover:text-foreground'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {activeType === 'parfum' && categories.length > 0 && (
@@ -403,19 +459,19 @@ export default function WholesaleShopClient() {
           )}
         </div>
 
-        <div className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 sm:max-w-sm">
-          <Search size={15} className="text-foreground/40" />
+        <div className="relative w-full max-w-md">
+          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
           <input
             type="search"
             value={search}
             onChange={event => setSearch(event.target.value)}
             placeholder={isEn ? 'Search wholesale products…' : 'Rechercher dans le catalogue…'}
-            className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-foreground/35"
+            className="w-full rounded-xl border border-foreground/10 bg-foreground/5 py-3 pl-12 pr-4 text-sm text-foreground outline-none transition-all placeholder:text-foreground/40 hover:bg-foreground/10 focus:border-gold focus:bg-foreground/10"
           />
         </div>
 
         {isLoading ? (
-          <div className="flex justify-center py-20 text-gold" role="status"><Loader2 size={28} className="animate-spin" /></div>
+          <ProductGridSkeleton count={8} />
         ) : loadError ? (
           <div className="rounded-2xl border border-red-500/20 bg-red-500/5 py-16 text-center">
             <p className="text-sm text-red-400">{isEn ? 'The wholesale catalog could not be loaded.' : 'Le catalogue de gros n’a pas pu être chargé.'}</p>
@@ -432,11 +488,24 @@ export default function WholesaleShopClient() {
             {isEn ? 'No products found.' : 'Aucun produit trouvé.'}
           </div>
         ) : (
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 md:gap-6 lg:grid-cols-5">
             {products.map(product => (
               <WholesaleProductCard key={`${product.type}-${product.id}`} product={product} isEn={isEn} />
             ))}
           </section>
+        )}
+        {!isLoading && !loadError && hasMoreProducts && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => void loadMoreProducts()}
+              disabled={isLoadingMore}
+              className="inline-flex items-center gap-2 rounded-xl border border-foreground/10 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-foreground/65 transition-colors hover:border-gold/40 hover:text-gold disabled:opacity-50"
+            >
+              {isLoadingMore && <Loader2 size={13} className="animate-spin" />}
+              {isEn ? 'Load 50 more' : 'Charger 50 de plus'}
+            </button>
+          </div>
         )}
 
         <footer className="border-t border-white/10 pt-5 text-xs text-foreground/40">
@@ -445,6 +514,6 @@ export default function WholesaleShopClient() {
             : (isEn ? 'Wholesale and regular products must be ordered separately.' : 'Les achats simples et en gros doivent être commandés séparément.')}
         </footer>
       </div>
-    </main>
+    </div>
   );
 }

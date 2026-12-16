@@ -43,8 +43,7 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const isAuth = pathname === '/login' || pathname === '/register';
   const isAtelier = pathname === '/numba/atelier';
   const isAiConsultant = pathname?.startsWith('/numba/ai-consultant');
-  const isCatalogueEssences = pathname?.startsWith('/catalogue-essences');
-  const shouldHideNav = isDashboard || isAuth || isAtelier || isAiConsultant || isCatalogueEssences;
+  const shouldHideNav = isDashboard || isAuth || isAtelier || isAiConsultant;
   const shouldHideFooter = shouldHideNav;
   const canPullToRefresh = !isDashboard && !isAuth && !isAiConsultant;
 

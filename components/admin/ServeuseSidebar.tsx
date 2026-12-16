@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNotificationCountStore } from '@/store/useNotificationCountStore';
 import {
   LayoutDashboard, ShoppingCart, BarChart2, ClipboardList,
-  Package, Gem, X, ChevronDown, Sparkles, Bell, DollarSign, Tablet
+  Package, Gem, X, ChevronDown, Sparkles, Bell, DollarSign
 } from 'lucide-react';
 import { PerfumeIcon, EssenceIcon, LaptopIcon } from '@/components/icons/CustomIcons';
 
@@ -130,7 +130,6 @@ export default function ServeuseSidebar({ open, setOpen }: SidebarProps) {
     { label: t('perfumes', { defaultValue: isEn ? 'Perfumes' : 'Parfums' }), icon: <PerfumeIcon size={18} />, href: '/dashboard/serveuse/perfume' },
     { label: t('admin_nav_categories', { defaultValue: isEn ? 'Categories' : 'Catégories' }), icon: <Package size={18} />, href: '/dashboard/serveuse/categories' },
     { label: t('essences', { defaultValue: 'Essences' }), icon: <EssenceIcon size={18} />, href: '/dashboard/serveuse/essences' },
-    { label: isEn ? 'Tablet Catalogue' : 'Catalogue Tablette', icon: <Tablet size={18} />, href: '/catalogue-essences' },
     { label: isEn ? 'Oil' : 'Huile', icon: <EssenceIcon size={18} />, href: '/dashboard/serveuse/produits-essence' },
     { label: t('laboratory', { defaultValue: isEn ? 'Laboratory' : 'Laboratoire' }), icon: <LaptopIcon size={18} />, href: '/dashboard/serveuse/lab' },
     { label: t('bottles', { defaultValue: isEn ? 'Bottles' : 'Flacons' }), icon: <Package size={18} />, href: '/dashboard/serveuse/flacons' },

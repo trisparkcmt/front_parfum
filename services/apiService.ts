@@ -949,6 +949,7 @@ export const shopService = {
     essence?: number;
     taille_ml?: number;
     page?: number;
+    limit?: number;
     search?: string;
     ordering?: string;
   }) => {

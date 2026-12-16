@@ -29,7 +29,7 @@ import { Heart, ShoppingBag, Share2, ImageOff } from 'lucide-react';
 import { cn, formatPrice, sharePage, resolveImageUrl, isProductSoldOut } from '@/lib/utils';
 import type { Product } from '@/types';
 import { useTranslation } from 'react-i18next';
-import { useState, type MouseEvent } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { useToastStore } from '@/store/useToastStore';
 import { getLocalizedToast } from '@/lib/toastMessages';
 
@@ -42,6 +42,9 @@ interface ProductCardProps {
   /** If true, renders a "Notify me" button instead of "Add to Cart" */
   soldOut?: boolean;
   showVideo?: boolean;
+  categoryLabelOverride?: string;
+  customActions?: ReactNode;
+  disableNavigation?: boolean;
   /**
    * When provided, clicking the card image or product name calls this callback
    * instead of navigating to the product URL. Used by the shop catalog to open
@@ -58,6 +61,9 @@ export function ProductCard({
   className,
   soldOut = false,
   showVideo = false,
+  categoryLabelOverride,
+  customActions,
+  disableNavigation = false,
   onCardClick,
 }: ProductCardProps) {
   const { t, i18n } = useTranslation();
@@ -112,7 +118,7 @@ export function ProductCard({
     : `/shop/perfumes?product=${encodeURIComponent(product.slug || product.id)}&type=perfume`;
 
   // Derive category label
-  const categoryLabel = isDiffuseur
+  const categoryLabel = categoryLabelOverride ?? (isDiffuseur
     ? (product.type_technologie === 'ultrasons' ? (isEn ? 'Ultrasonic' : 'Ultrasons')
       : product.type_technologie === 'nebulisation' ? (isEn ? 'Nebulization' : 'Nébulisation')
       : product.type_technologie === 'chaleur' ? (isEn ? 'Gentle Heat' : 'Chaleur douce')
@@ -122,7 +128,7 @@ export function ProductCard({
     ? `${oilText}${product.volume ? ` • ${product.volume}` : ''}`
     : product.category === 'accessory'
     ? accessoryText
-    : `${perfumeText}${product.volume ? ` • ${product.volume}` : ''}`;
+    : `${perfumeText}${product.volume ? ` • ${product.volume}` : ''}`);
 
   const handleShare = async (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -189,8 +195,15 @@ export function ProductCard({
       >
         <Link 
           href={productUrl} 
-          onClick={(e) => handleProductLinkClick(e)}
-          className="absolute inset-0 z-0 block cursor-pointer" 
+          onClick={(e) => {
+            if (disableNavigation) {
+              e.preventDefault();
+              return;
+            }
+            handleProductLinkClick(e);
+          }}
+          aria-disabled={disableNavigation}
+          className={`absolute inset-0 z-0 block ${disableNavigation ? 'cursor-default' : 'cursor-pointer'}`}
           tabIndex={-1} 
           aria-hidden="true"
         >
@@ -319,8 +332,18 @@ export function ProductCard({
         {/* Product name — clamped to 2 lines, fixed min-height reserves space */}
         <Link
           href={productUrl}
-          onClick={(e) => handleProductLinkClick(e)}
-          className="mt-0.5 min-h-[2.2rem] sm:min-h-[2.6rem] font-serif font-bold text-[13px] sm:text-[14px] leading-[1.3] text-foreground uppercase transition-colors hover:text-gold"
+          onClick={(e) => {
+            if (disableNavigation) {
+              e.preventDefault();
+              return;
+            }
+            handleProductLinkClick(e);
+          }}
+          aria-disabled={disableNavigation}
+          tabIndex={disableNavigation ? -1 : undefined}
+          className={`mt-0.5 min-h-[2.2rem] sm:min-h-[2.6rem] font-serif font-bold text-[13px] sm:text-[14px] leading-[1.3] text-foreground uppercase transition-colors ${
+            disableNavigation ? 'cursor-default' : 'hover:text-gold'
+          }`}
         >
           {product.name}
         </Link>
@@ -354,7 +377,7 @@ export function ProductCard({
               {isEn ? 'Out of Stock' : 'En rupture'}
             </span>
           </button>
-        ) : (
+        ) : customActions !== undefined ? customActions : (
           onAddToCart && (
             <button
               onClick={() => onAddToCart(product)}

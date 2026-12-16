@@ -8,7 +8,7 @@ import { SlideOver } from '@/components/ui/SlideOver';
 import { TablePagination } from '@/components/admin/TablePagination';
 import { useToastStore } from '@/store/useToastStore';
 import { useTranslation } from 'react-i18next';
-import { fetchAllCatalogPages } from '@/lib/catalogUtils';
+import { extractCatalogMeta, fetchAllCatalogPages } from '@/lib/catalogUtils';
 import { extractApiError } from '@/lib/apiError';
 
 type WholesaleType = WholesalePriceTier['type_produit'];
@@ -50,7 +50,7 @@ const emptyTierForm: TierForm = {
   marge_minimale_pct: '20.00',
   actif: true,
 };
-const productPageSize = 10;
+const productPageSize = 50;
 
 function records(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) return value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object');
@@ -122,6 +122,10 @@ export default function WholesaleAdminPage() {
   const [selectedType, setSelectedType] = useState<WholesaleType>('parfum');
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productPage, setProductPage] = useState(1);
+  const [productTotalItems, setProductTotalItems] = useState(0);
+  const [productTotalPages, setProductTotalPages] = useState(1);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  const [productLoadError, setProductLoadError] = useState(false);
   const [tiers, setTiers] = useState<WholesalePriceTier[]>([]);
   const [tiersLoading, setTiersLoading] = useState(false);
   const [isFormatModalOpen, setIsFormatModalOpen] = useState(false);
@@ -129,6 +133,8 @@ export default function WholesaleAdminPage() {
   const [formatForm, setFormatForm] = useState<FormatForm>(emptyFormatForm);
   const [formatError, setFormatError] = useState('');
   const [isSavingFormat, setIsSavingFormat] = useState(false);
+  const [isLoadingEssences, setIsLoadingEssences] = useState(false);
+  const [essencesLoadError, setEssencesLoadError] = useState('');
   const [isTierModalOpen, setIsTierModalOpen] = useState(false);
   const [editingTier, setEditingTier] = useState<WholesalePriceTier | null>(null);
   const [tierForm, setTierForm] = useState<TierForm>(emptyTierForm);
@@ -144,20 +150,12 @@ export default function WholesaleAdminPage() {
       shopService.getWholesaleConfiguration(),
       shopService.getWholesaleEssenceFormats({ actif: true }),
       shopService.getWholesaleEssenceFormats({ actif: false }),
-      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getPerfumes({ page, limit: 100 })),
-      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getFinishedEssences({ page })),
-      labService.getEssences(),
-    ]).then(([config, activeFormats, inactiveFormats, perfumeData, oilData, essenceData]) => {
+    ]).then(([config, activeFormats, inactiveFormats]) => {
       if (!active) return;
       const allFormats = [...activeFormats, ...inactiveFormats]
         .filter((format, index, list) => list.findIndex(item => item.id === format.id) === index);
       setConfiguration(config);
       setFormats(allFormats);
-      setEssences(essenceData);
-      const perfumeOptions = toOptions(perfumeData, item => String(item.nom ?? item.name ?? ''));
-      const oilOptions = toOptions(oilData, item => {
-        return `${String(item.essence_nom ?? unwrapEssenceName(item.essence_details ?? item.essence))} - ${item.taille_ml ?? ''} ml`;
-      });
       const formatOptions = allFormats.map(format => ({
         id: format.id,
         label: `${format.nom || format.essence_nom} - ${format.volume_ml} ml`,
@@ -166,7 +164,7 @@ export default function WholesaleAdminPage() {
         volumeMl: format.volume_ml,
         essenceId: format.essence,
       }));
-      setProducts({ parfum: perfumeOptions, huile: oilOptions, format_essence: formatOptions });
+      setProducts(previous => ({ ...previous, format_essence: formatOptions }));
       setSelectedProductId('');
     }).catch(() => {
       if (active) {
@@ -181,6 +179,69 @@ export default function WholesaleAdminPage() {
       active = false;
     };
   }, [addToast, isEn]);
+
+  useEffect(() => {
+    if (!isFormatModalOpen || essences.length > 0) return;
+
+    let active = true;
+    labService.getEssences()
+      .then(data => {
+        if (!active) return;
+        setEssences(data);
+        setEssencesLoadError('');
+        setFormatForm(previous => ({
+          ...previous,
+          essence: previous.essence || String(data[0]?.id ?? ''),
+        }));
+        setIsLoadingEssences(false);
+      })
+      .catch(error => {
+        if (!active) return;
+        const message = extractApiError(error, isEn ? 'Unable to load essences.' : 'Impossible de charger les essences.');
+        setEssencesLoadError(message);
+        setIsLoadingEssences(false);
+        addToast(message, 'error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [addToast, essences.length, isEn, isFormatModalOpen]);
+
+  useEffect(() => {
+    if (activeSection !== 'tiers' || selectedType === 'format_essence') return;
+
+    let active = true;
+    const fetchProducts = selectedType === 'parfum'
+      ? shopService.getPerfumes({ page: productPage, limit: productPageSize })
+      : shopService.getFinishedEssences({ page: productPage, limit: productPageSize });
+
+    fetchProducts.then(data => {
+      if (!active) return;
+      const { items, total, pages } = extractCatalogMeta<Record<string, unknown>>(data);
+      const options = selectedType === 'parfum'
+        ? toOptions(items, item => String(item.nom ?? item.name ?? ''))
+        : toOptions(items, item =>
+            `${String(item.essence_nom ?? unwrapEssenceName(item.essence_details ?? item.essence))} - ${item.taille_ml ?? ''} ml`
+          );
+      setProducts(previous => ({ ...previous, [selectedType]: options }));
+      setProductTotalItems(total);
+      setProductTotalPages(pages);
+    }).catch(error => {
+      if (!active) return;
+      setProducts(previous => ({ ...previous, [selectedType]: [] }));
+      setProductTotalItems(0);
+      setProductTotalPages(1);
+      setProductLoadError(true);
+      addToast(extractApiError(error, isEn ? 'Unable to load products.' : 'Impossible de charger les produits.'), 'error');
+    }).finally(() => {
+      if (active) setIsLoadingProducts(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [activeSection, addToast, isEn, productPage, selectedType]);
 
   useEffect(() => {
     if (!selectedProductId) return;
@@ -204,20 +265,49 @@ export default function WholesaleAdminPage() {
   }, [addToast, isEn, selectedProductId, selectedType]);
 
   const currentProducts = products[selectedType];
+  const currentProductTotalItems = selectedType === 'format_essence' ? currentProducts.length : productTotalItems;
+  const currentProductTotalPages = selectedType === 'format_essence'
+    ? Math.max(1, Math.ceil(currentProducts.length / productPageSize))
+    : productTotalPages;
   const visibleProducts = useMemo(
-    () => currentProducts.slice((productPage - 1) * productPageSize, productPage * productPageSize),
-    [currentProducts, productPage]
+    () => selectedType === 'format_essence'
+      ? currentProducts.slice((productPage - 1) * productPageSize, productPage * productPageSize)
+      : currentProducts,
+    [currentProducts, productPage, selectedType]
   );
   const selectedProduct = useMemo(
     () => currentProducts.find(product => String(product.id) === selectedProductId),
     [currentProducts, selectedProductId]
   );
   const selectProductType = (type: WholesaleType) => {
+    if (type === selectedType) return;
     setSelectedType(type);
     setSelectedProductId('');
     setProductPage(1);
+    setProductTotalItems(0);
+    setProductTotalPages(1);
+    setProductLoadError(false);
+    setIsLoadingProducts(type !== 'format_essence');
     setTiers([]);
     setTiersLoading(false);
+  };
+  const changeProductPage = (page: number) => {
+    setProductPage(page);
+    setSelectedProductId('');
+    setTiers([]);
+    setTiersLoading(false);
+    setProductLoadError(false);
+    setIsLoadingProducts(selectedType !== 'format_essence');
+  };
+  const openTierSection = () => {
+    if (activeSection === 'tiers') return;
+    setActiveSection('tiers');
+    setProductPage(1);
+    setSelectedProductId('');
+    setTiers([]);
+    setTiersLoading(false);
+    setProductLoadError(false);
+    setIsLoadingProducts(selectedType !== 'format_essence');
   };
   const selectProduct = (product: AdminProductOption) => {
     setSelectedProductId(String(product.id));
@@ -289,12 +379,15 @@ export default function WholesaleAdminPage() {
     setEditingFormat(null);
     setFormatForm(emptyFormatForm);
     setFormatError('');
+    setIsLoadingEssences(false);
     setEssencePurchaseCostPerMl(null);
     setEssencePurchaseCostError('');
     setEssencePurchaseCostLoading(false);
   };
 
   const openNewFormat = () => {
+    setIsLoadingEssences(essences.length === 0);
+    setEssencesLoadError('');
     setEditingFormat(null);
     setFormatForm({ ...emptyFormatForm, essence: essences[0] ? String(essences[0].id) : '' });
     setFormatError('');
@@ -305,6 +398,8 @@ export default function WholesaleAdminPage() {
   };
 
   const openEditFormat = (format: WholesaleEssenceFormat) => {
+    setIsLoadingEssences(essences.length === 0);
+    setEssencesLoadError('');
     setEditingFormat(format);
     setFormatForm({
       essence: String(format.essence),
@@ -369,7 +464,7 @@ export default function WholesaleAdminPage() {
         }));
       }
       closeFormatModal();
-      addToast(isEn ? 'Bulk essence format saved.' : 'Format d’essence en vrac enregistré.', 'success');
+      addToast(isEn ? 'Essence format saved.' : 'Format d’essence enregistré.', 'success');
     } catch (error) {
       const message = extractApiError(error, isEn ? 'The format could not be saved. Check stock and margin requirements.' : 'Le format n’a pas pu être enregistré. Vérifiez le stock et la marge minimale.');
       setFormatError(message);
@@ -491,8 +586,8 @@ export default function WholesaleAdminPage() {
   const typeLabel = (type: WholesaleType) => type === 'parfum'
     ? (isEn ? 'Perfume' : 'Parfum')
     : type === 'huile'
-      ? (isEn ? 'Bottled oil' : 'Huile conditionnée')
-      : (isEn ? 'Bulk essence format' : 'Format d’essence en vrac');
+      ? (isEn ? 'Perfume oil' : 'Huile de parfum')
+      : (isEn ? 'Essence' : 'Essence');
 
   const inputClass = 'w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-foreground outline-none focus:border-gold/50';
 
@@ -529,8 +624,8 @@ export default function WholesaleAdminPage() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {([
             ['minimum_parfums', isEn ? 'Perfume minimum (units)' : 'Minimum parfums (unités)'],
-            ['minimum_huiles', isEn ? 'Bottled oil minimum (bottles)' : 'Minimum huiles conditionnées (flacons)'],
-            ['minimum_essences_ml', isEn ? 'Bulk essence minimum (ml)' : 'Minimum essences en vrac (ml)'],
+            ['minimum_huiles', isEn ? 'Perfume oil minimum (bottles)' : 'Minimum huiles de parfum (flacons)'],
+            ['minimum_essences_ml', isEn ? 'Essence minimum (ml)' : 'Minimum essences (ml)'],
           ] as const).map(([field, label]) => (
             <label key={field} className="space-y-1.5">
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{label}</span>
@@ -569,9 +664,9 @@ export default function WholesaleAdminPage() {
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
         <div className="flex gap-5 border-b border-white/10 px-5">
           <button type="button" onClick={() => setActiveSection('formats')} className={`border-b-2 py-4 text-xs font-semibold ${activeSection === 'formats' ? 'border-gold text-gold' : 'border-transparent text-foreground/45'}`}>
-            {isEn ? 'Bulk essence formats' : 'Formats d’essence en vrac'}
+            {isEn ? 'Essence formats' : 'Formats d’essence'}
           </button>
-          <button type="button" onClick={() => setActiveSection('tiers')} className={`border-b-2 py-4 text-xs font-semibold ${activeSection === 'tiers' ? 'border-gold text-gold' : 'border-transparent text-foreground/45'}`}>
+          <button type="button" onClick={openTierSection} className={`border-b-2 py-4 text-xs font-semibold ${activeSection === 'tiers' ? 'border-gold text-gold' : 'border-transparent text-foreground/45'}`}>
             {isEn ? 'Price tiers' : 'Paliers de prix'}
           </button>
         </div>
@@ -580,8 +675,8 @@ export default function WholesaleAdminPage() {
           <div className="space-y-4 p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold">{isEn ? 'Bulk essence formats' : 'Formats d’essence en vrac'}</h2>
-                <p className="mt-1 text-xs text-foreground/40">{isEn ? 'Each format consumes its configured volume from essence stock.' : 'Chaque format consomme le volume configuré du stock d’essence.'}</p>
+                <h2 className="text-sm font-semibold">{isEn ? 'Essence formats' : 'Formats d’essence'}</h2>
+                <p className="mt-1 text-xs text-foreground/40">{isEn ? 'Each format consumes its configured volume from essence stock.' : 'Chaque format consomme son volume dans le stock d’essence.'}</p>
               </div>
               <button type="button" onClick={openNewFormat} className="inline-flex items-center gap-2 rounded-lg bg-gold px-3 py-2 text-xs font-semibold text-black">
                 <Plus size={13} />{isEn ? 'Add format' : 'Ajouter un format'}
@@ -662,7 +757,15 @@ export default function WholesaleAdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {visibleProducts.map(product => {
+                  {isLoadingProducts ? (
+                    <tr><td colSpan={5} className="px-4 py-10 text-center text-gold"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>
+                  ) : productLoadError ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-10 text-center text-xs text-red-400">
+                        {isEn ? 'Unable to load products for this family.' : 'Impossible de charger les produits de cette famille.'}
+                      </td>
+                    </tr>
+                  ) : visibleProducts.map(product => {
                     const isSelected = String(product.id) === selectedProductId;
                     return (
                       <tr key={product.id} className={isSelected ? 'bg-gold/[0.05]' : 'hover:bg-white/[0.02]'}>
@@ -695,7 +798,7 @@ export default function WholesaleAdminPage() {
                       </tr>
                     );
                   })}
-                  {currentProducts.length === 0 && (
+                  {!isLoadingProducts && !productLoadError && visibleProducts.length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-4 py-10 text-center text-xs text-foreground/45">
                         {isEn ? 'No products in this family.' : 'Aucun produit dans cette famille.'}
@@ -704,13 +807,13 @@ export default function WholesaleAdminPage() {
                   )}
                 </tbody>
               </table>
-              {currentProducts.length > 0 && (
+              {currentProductTotalItems > 0 && !isLoadingProducts && (
                 <TablePagination
                   currentPage={productPage}
-                  totalPages={Math.max(1, Math.ceil(currentProducts.length / productPageSize))}
-                  totalItems={currentProducts.length}
+                  totalPages={currentProductTotalPages}
+                  totalItems={currentProductTotalItems}
                   itemsPerPage={productPageSize}
-                  onPageChange={setProductPage}
+                  onPageChange={changeProductPage}
                   itemLabel={isEn ? 'products' : 'produits'}
                 />
               )}
@@ -767,16 +870,17 @@ export default function WholesaleAdminPage() {
       >
         <div className="space-y-3">
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Essence' : 'Essence'}</span>
-            <select value={formatForm.essence} onChange={event => {
+            <select value={formatForm.essence} disabled={isLoadingEssences} onChange={event => {
               setFormatForm(previous => ({ ...previous, essence: event.target.value }));
               setEssencePurchaseCostPerMl(null);
               setEssencePurchaseCostError('');
               setEssencePurchaseCostLoading(Boolean(event.target.value));
             }} className={inputClass}>
-              <option value="">{isEn ? 'Select an essence' : 'Choisir une essence'}</option>
+              <option value="">{isLoadingEssences ? (isEn ? 'Loading essences…' : 'Chargement des essences…') : (isEn ? 'Select an essence' : 'Choisir une essence')}</option>
               {essences.map(essence => <option key={essence.id} value={essence.id}>{essence.marque} — {essence.nom}</option>)}
             </select>
           </label>
+          {essencesLoadError && <p className="text-xs text-red-400" role="alert">{essencesLoadError}</p>}
           {selectedEssence && (
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <p className="text-xs font-semibold text-foreground">{selectedEssence.marque} — {selectedEssence.nom}</p>
