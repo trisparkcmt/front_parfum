@@ -5,6 +5,7 @@ import { AlertCircle, Loader2, Plus, RefreshCw, Save, Trash2, Edit2, Settings2 }
 import { shopService, labService, type WholesaleConfiguration, type WholesaleEssenceFormat, type WholesalePriceTier } from '@/services/apiService';
 import type { Essence } from '@/types';
 import { SlideOver } from '@/components/ui/SlideOver';
+import { TablePagination } from '@/components/admin/TablePagination';
 import { useToastStore } from '@/store/useToastStore';
 import { useTranslation } from 'react-i18next';
 import { fetchAllCatalogPages } from '@/lib/catalogUtils';
@@ -49,6 +50,7 @@ const emptyTierForm: TierForm = {
   marge_minimale_pct: '20.00',
   actif: true,
 };
+const productPageSize = 10;
 
 function records(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) return value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object');
@@ -119,6 +121,7 @@ export default function WholesaleAdminPage() {
   const [activeSection, setActiveSection] = useState<'formats' | 'tiers'>('formats');
   const [selectedType, setSelectedType] = useState<WholesaleType>('parfum');
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [productPage, setProductPage] = useState(1);
   const [tiers, setTiers] = useState<WholesalePriceTier[]>([]);
   const [tiersLoading, setTiersLoading] = useState(false);
   const [isFormatModalOpen, setIsFormatModalOpen] = useState(false);
@@ -164,7 +167,7 @@ export default function WholesaleAdminPage() {
         essenceId: format.essence,
       }));
       setProducts({ parfum: perfumeOptions, huile: oilOptions, format_essence: formatOptions });
-      setSelectedProductId(String(perfumeOptions[0]?.id ?? ''));
+      setSelectedProductId('');
     }).catch(() => {
       if (active) {
         setLoadError(true);
@@ -201,10 +204,26 @@ export default function WholesaleAdminPage() {
   }, [addToast, isEn, selectedProductId, selectedType]);
 
   const currentProducts = products[selectedType];
+  const visibleProducts = useMemo(
+    () => currentProducts.slice((productPage - 1) * productPageSize, productPage * productPageSize),
+    [currentProducts, productPage]
+  );
   const selectedProduct = useMemo(
     () => currentProducts.find(product => String(product.id) === selectedProductId),
     [currentProducts, selectedProductId]
   );
+  const selectProductType = (type: WholesaleType) => {
+    setSelectedType(type);
+    setSelectedProductId('');
+    setProductPage(1);
+    setTiers([]);
+    setTiersLoading(false);
+  };
+  const selectProduct = (product: AdminProductOption) => {
+    setSelectedProductId(String(product.id));
+    setTiers([]);
+    setTiersLoading(true);
+  };
   const selectedFormatEssenceId = isFormatModalOpen
     ? Number(formatForm.essence)
     : isTierModalOpen && selectedType === 'format_essence'
@@ -605,37 +624,104 @@ export default function WholesaleAdminPage() {
         ) : (
           <div className="space-y-4 p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5">
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Product family' : 'Famille de produit'}</span>
-                  <select value={selectedType} onChange={event => {
-                    const nextType = event.target.value as WholesaleType;
-                    setSelectedType(nextType);
-                    setSelectedProductId(String(products[nextType][0]?.id ?? ''));
-                    setTiers([]);
-                    setTiersLoading(Boolean(products[nextType][0]));
-                  }} className={inputClass}>
-                    {(['parfum', 'huile', 'format_essence'] as WholesaleType[]).map(type => <option key={type} value={type}>{typeLabel(type)}</option>)}
-                  </select>
-                </label>
-                <label className="space-y-1.5">
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Product' : 'Produit'}</span>
-                  <select value={selectedProductId} onChange={event => {
-                    setSelectedProductId(event.target.value);
-                    setTiers([]);
-                    setTiersLoading(Boolean(event.target.value));
-                  }} className={inputClass}>
-                    {currentProducts.map(product => <option key={product.id} value={product.id}>{product.label}</option>)}
-                  </select>
-                </label>
+              <div>
+                <p className="mb-2 block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">
+                  {isEn ? 'Select a product family' : 'Choisir une famille de produits'}
+                </p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={isEn ? 'Product family' : 'Famille de produits'}>
+                  {(['parfum', 'huile', 'format_essence'] as WholesaleType[]).map(type => (
+                    <button
+                      key={type}
+                      type="button"
+                      aria-pressed={selectedType === type}
+                      onClick={() => selectProductType(type)}
+                      className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                        selectedType === type
+                          ? 'border-gold/40 bg-gold/10 text-gold'
+                          : 'border-white/10 text-foreground/55 hover:bg-white/[0.04] hover:text-foreground'
+                      }`}
+                    >
+                      {typeLabel(type)}
+                    </button>
+                  ))}
+                </div>
               </div>
               <button type="button" onClick={openNewTier} disabled={!selectedProductId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-3 py-2.5 text-xs font-semibold text-black disabled:opacity-50">
                 <Plus size={13} />{isEn ? 'Add tier' : 'Ajouter un palier'}
               </button>
             </div>
+            <div className="overflow-x-auto rounded-xl border border-white/10">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 bg-white/[0.02] text-[10px] uppercase tracking-wider text-foreground/40">
+                    <th className="px-4 py-3">{isEn ? 'Product' : 'Produit'}</th>
+                    <th className="px-4 py-3">{isEn ? 'Purchase price' : 'Prix d’achat'}</th>
+                    <th className="px-4 py-3">{isEn ? 'Current selling price' : 'Prix de vente actuel'}</th>
+                    <th className="px-4 py-3">{isEn ? 'Available stock' : 'Stock disponible'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Selection' : 'Sélection'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {visibleProducts.map(product => {
+                    const isSelected = String(product.id) === selectedProductId;
+                    return (
+                      <tr key={product.id} className={isSelected ? 'bg-gold/[0.05]' : 'hover:bg-white/[0.02]'}>
+                        <td className="px-4 py-3 font-medium text-foreground">{product.label}</td>
+                        <td className="px-4 py-3 text-foreground/60">
+                          {product.purchasePrice === undefined ? '—' : formatPrice(product.purchasePrice)}
+                        </td>
+                        <td className="px-4 py-3 text-foreground/70">
+                          {product.currentPrice === undefined ? '—' : formatPrice(product.currentPrice)}
+                        </td>
+                        <td className="px-4 py-3 text-foreground/60">
+                          {product.stock === undefined
+                            ? '—'
+                            : `${product.stock.toLocaleString()}${selectedType === 'format_essence' ? ' ml' : ''}`}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => selectProduct(product)}
+                            aria-pressed={isSelected}
+                            className={`rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                              isSelected
+                                ? 'bg-gold/15 text-gold'
+                                : 'border border-white/10 text-foreground/60 hover:border-gold/30 hover:text-gold'
+                            }`}
+                          >
+                            {isSelected ? (isEn ? 'Selected' : 'Sélectionné') : (isEn ? 'Select' : 'Choisir')}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {currentProducts.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-10 text-center text-xs text-foreground/45">
+                        {isEn ? 'No products in this family.' : 'Aucun produit dans cette famille.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              {currentProducts.length > 0 && (
+                <TablePagination
+                  currentPage={productPage}
+                  totalPages={Math.max(1, Math.ceil(currentProducts.length / productPageSize))}
+                  totalItems={currentProducts.length}
+                  itemsPerPage={productPageSize}
+                  onPageChange={setProductPage}
+                  itemLabel={isEn ? 'products' : 'produits'}
+                />
+              )}
+            </div>
             {selectedProduct && <p className="text-xs text-foreground/45">{typeLabel(selectedType)} · {selectedProduct.label}</p>}
             {tiersLoading ? (
               <div className="flex justify-center py-10 text-gold"><Loader2 size={20} className="animate-spin" /></div>
+            ) : !selectedProduct ? (
+              <p className="rounded-xl border border-dashed border-white/10 py-8 text-center text-xs text-foreground/45">
+                {isEn ? 'Select a product above to view or configure its price tiers.' : 'Sélectionnez un produit ci-dessus pour consulter ou configurer ses paliers de prix.'}
+              </p>
             ) : tiers.length === 0 ? (
               <p className="rounded-xl border border-white/10 py-8 text-center text-xs text-foreground/45">{isEn ? 'No price tiers for this product.' : 'Aucun palier pour ce produit.'}</p>
             ) : (
