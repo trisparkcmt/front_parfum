@@ -174,9 +174,9 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
       href: '/dashboard/admin/perfume',
     },
     {
-      label: 'Retaille',
+      label: isEn ? 'Wholesale sales' : 'Ventes en gros',
       icon: <ShoppingBag size={18} />,
-      href: '/retaille',
+      href: '/dashboard/admin/vente-gros',
     },
 
     {

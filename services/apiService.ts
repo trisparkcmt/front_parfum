@@ -29,6 +29,61 @@ import type {
 
 import { fetchAllCatalogPages } from '@/lib/catalogUtils';
 
+export interface PerfumeColor {
+  id: number;
+  couleur_hex: string;
+}
+
+export interface WholesaleConfiguration {
+  minimum_parfums: number;
+  minimum_huiles: number;
+  minimum_essences_ml: number;
+  autoriser_panier_mixte: boolean;
+  date_modification?: string;
+}
+
+export interface WholesaleEssenceFormat {
+  id: number;
+  essence: number;
+  essence_nom: string;
+  nom: string;
+  volume_ml: number;
+  prix_unitaire: string;
+  marge_minimale_pct: string;
+  stock_disponible_ml: string;
+  actif: boolean;
+  date_creation?: string;
+}
+
+export interface WholesalePriceTier {
+  id: number;
+  type_produit: 'parfum' | 'huile' | 'format_essence';
+  produit_id: number;
+  type_produit_detail: string;
+  produit_nom: string;
+  quantite_min: number;
+  prix_unitaire: string;
+  marge_minimale_pct: string;
+  actif: boolean;
+  date_creation?: string;
+}
+
+export interface WholesalePriceCalculation {
+  type_produit: 'parfum' | 'huile' | 'format_essence';
+  produit_id: number;
+  produit: string;
+  quantite: number;
+  quantite_min_palier: number | null;
+  prix_unitaire: string;
+  prix_unitaire_standard: string;
+  total: string;
+  economie: string;
+  stock_disponible: number;
+  minimum_commande_gros: number;
+  unite_minimum: 'unites' | 'ml';
+  minimum_atteint_pour_ce_produit: boolean;
+}
+
 // ============================================================================
 // AUTHENTICATION & USER MANAGEMENT
 // ============================================================================
@@ -248,6 +303,96 @@ export const authService = {
 // ============================================================================
 
 export const shopService = {
+  getWholesaleConfiguration: async (): Promise<WholesaleConfiguration> => {
+    const response = await api.get('shop/gros/configuration/');
+    return response.data;
+  },
+
+  updateWholesaleConfiguration: async (
+    data: Partial<Omit<WholesaleConfiguration, 'date_modification'>>
+  ): Promise<WholesaleConfiguration> => {
+    const response = await api.patch('shop/gros/configuration/', data);
+    return response.data;
+  },
+
+  getWholesaleEssenceFormats: async (params?: { essence?: number; actif?: boolean }): Promise<WholesaleEssenceFormat[]> => {
+    const response = await api.get('shop/gros/formats-essence/', { params });
+    const data = response.data;
+    const formats = data?.results || data?.resultats || data;
+    if (!Array.isArray(formats)) throw new Error('Invalid wholesale essence formats response');
+    return formats;
+  },
+
+  createWholesaleEssenceFormat: async (data: {
+    essence: number;
+    nom?: string;
+    volume_ml: number;
+    prix_unitaire: string;
+    marge_minimale_pct?: string;
+    actif?: boolean;
+  }): Promise<WholesaleEssenceFormat> => {
+    const response = await api.post('shop/gros/formats-essence/', data);
+    return response.data;
+  },
+
+  updateWholesaleEssenceFormat: async (
+    id: number,
+    data: Partial<Pick<WholesaleEssenceFormat, 'essence' | 'nom' | 'volume_ml' | 'prix_unitaire' | 'marge_minimale_pct' | 'actif'>>
+  ): Promise<WholesaleEssenceFormat> => {
+    const response = await api.patch(`shop/gros/formats-essence/${id}/`, data);
+    return response.data;
+  },
+
+  deleteWholesaleEssenceFormat: async (id: number) => {
+    const response = await api.delete(`shop/gros/formats-essence/${id}/`);
+    return response.data;
+  },
+
+  getWholesalePriceTiers: async (params: {
+    type_produit: WholesalePriceTier['type_produit'];
+    produit_id: number;
+  }): Promise<WholesalePriceTier[]> => {
+    const response = await api.get('shop/gros/paliers/', { params });
+    const data = response.data;
+    const tiers = data?.results || data?.resultats || data;
+    if (!Array.isArray(tiers)) throw new Error('Invalid wholesale price tiers response');
+    return tiers;
+  },
+
+  createWholesalePriceTier: async (data: {
+    type_produit: WholesalePriceTier['type_produit'];
+    produit_id: number;
+    quantite_min: number;
+    prix_unitaire: string;
+    marge_minimale_pct?: string;
+    actif?: boolean;
+  }): Promise<WholesalePriceTier> => {
+    const response = await api.post('shop/gros/paliers/', data);
+    return response.data;
+  },
+
+  updateWholesalePriceTier: async (
+    id: number,
+    data: Partial<Pick<WholesalePriceTier, 'quantite_min' | 'prix_unitaire' | 'marge_minimale_pct' | 'actif'>>
+  ): Promise<WholesalePriceTier> => {
+    const response = await api.patch(`shop/gros/paliers/${id}/`, data);
+    return response.data;
+  },
+
+  deleteWholesalePriceTier: async (id: number) => {
+    const response = await api.delete(`shop/gros/paliers/${id}/`);
+    return response.data;
+  },
+
+  calculateWholesalePrice: async (data: {
+    type_produit: WholesalePriceTier['type_produit'];
+    produit_id: number;
+    quantite: number;
+  }): Promise<WholesalePriceCalculation> => {
+    const response = await api.post('shop/gros/calculer/', data);
+    return response.data;
+  },
+
   /**
    * Get paginated list of perfumes with filters
    */
@@ -641,6 +786,27 @@ export const shopService = {
    */
   getPerfumeCategories: async () => {
     const response = await api.get('shop/categories-parfum/');
+    return response.data;
+  },
+
+  /**
+   * Get the admin-managed colors available for custom perfumes.
+   */
+  getPerfumeColors: async (): Promise<PerfumeColor[]> => {
+    const response = await api.get('shop/couleurs/');
+    const data = response.data;
+    const colors = data?.results || data?.resultats || data;
+    if (!Array.isArray(colors)) {
+      throw new Error('Invalid perfume colors response');
+    }
+    return colors;
+  },
+
+  /**
+   * Create an admin-managed color for custom perfumes.
+   */
+  createPerfumeColor: async (couleur_hex: string): Promise<PerfumeColor> => {
+    const response = await api.post('shop/couleurs/', { couleur_hex });
     return response.data;
   },
 
@@ -1766,7 +1932,13 @@ export const adminService = {
    * Get profit statistics for admin financial dashboard
    * Endpoint: GET /api/v1/orders/commandes/statistiques-benefices/
    */
-  getProfitStats: async (params?: { date_debut?: string; date_fin?: string; statut?: string; statut_paiement?: string }) => {
+  getProfitStats: async (params?: {
+    date_debut?: string;
+    date_fin?: string;
+    statut?: string;
+    statut_paiement?: string;
+    type_vente?: 'toutes' | 'gros';
+  }) => {
     const response = await api.get('orders/commandes/statistiques-benefices/', { params });
     return response.data;
   },
@@ -1941,6 +2113,7 @@ export const orderService = {
     statut?: string;
     statut_paiement?: string;
     statut_livraison?: string;
+    vente_gros?: boolean | 'tous';
     nom?: string;
     search?: string;
     page?: number;
@@ -2148,6 +2321,7 @@ export const cartService = {
     parfum_id: number;
     quantite?: number;
     panier_id?: number;
+    vente_gros?: boolean;
   }) => {
     const response = await api.post('orders/panier/ajouter/parfum/', data);
     return response.data;
@@ -2184,11 +2358,24 @@ export const cartService = {
     produit_fini_essence_id: number;
     quantite?: number;
     panier_id?: number;
+    vente_gros?: boolean;
   }) => {
     const response = await api.post(
       'orders/panier/ajouter/produit-fini-essence/',
       data
     );
+    return response.data;
+  },
+
+  /**
+   * Add a bulk essence format to cart.
+   */
+  addWholesaleEssenceFormat: async (data: {
+    format_gros_id: number;
+    quantite: number;
+    panier_id?: number;
+  }) => {
+    const response = await api.post('orders/panier/ajouter/format-gros-essence/', data);
     return response.data;
   },
 
@@ -2247,7 +2434,7 @@ export const cartService = {
    * Update cart line quantity
    */
   updateCartLine: async (
-    typeLigne: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee',
+    typeLigne: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee' | 'format-gros-essence',
     ligneId: number,
     data: { quantite: number; panier_id?: number }
   ) => {
@@ -2262,7 +2449,7 @@ export const cartService = {
    * Remove cart line
    */
   removeCartLine: async (
-    typeLigne: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee',
+    typeLigne: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee' | 'format-gros-essence',
     ligneId: number,
     panierIdOptional?: number
   ) => {

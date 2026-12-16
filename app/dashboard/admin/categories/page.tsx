@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, Edit2, Trash2, Plus, Search, Gem, FlaskConical, Tag, Calendar, Image as ImageIcon, AlertCircle, X } from 'lucide-react';
+import { Loader2, Edit2, Trash2, Plus, Search, Gem, FlaskConical, Tag, Calendar, Image as ImageIcon, AlertCircle, X, Palette } from 'lucide-react';
 import { PerfumeIcon } from '@/components/icons/CustomIcons';
 import { shopService, adminService } from '@/services/apiService';
+import ColorManagementPanel from './ColorManagementPanel';
 import { useToastStore } from '@/store/useToastStore';
 import AppImage from '@/components/ui/AppImage';
 import CompactIconUpload from '@/components/admin/CompactIconUpload';
@@ -174,7 +175,7 @@ const T = {
 
 type TKey = keyof typeof T.fr;
 
-type TabKey = 'perfume_categories' | 'accessory_categories' | 'bottle_types' | 'tag_types';
+type TabKey = 'perfume_categories' | 'accessory_categories' | 'bottle_types' | 'tag_types' | 'colors';
 
 function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(' ');
@@ -645,15 +646,17 @@ export default function CategoriesAdminPage() {
               {t('subtitle')}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleOpenAdd}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gold px-3.5 py-2 text-xs font-semibold text-black transition-colors hover:bg-gold/85 sm:w-auto"
-            >
-              <Plus size={14} />
-              <span>{t('add')}</span>
-            </button>
-          </div>
+          {activeTab !== 'colors' && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleOpenAdd}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gold px-3.5 py-2 text-xs font-semibold text-black transition-colors hover:bg-gold/85 sm:w-auto"
+              >
+                <Plus size={14} />
+                <span>{t('add')}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Tabs & Content Wrapper */}
@@ -684,8 +687,17 @@ export default function CategoriesAdminPage() {
               icon={<Tag size={14} />}
               label={t('tab_tags')}
             />
+            <TabButton
+              active={activeTab === 'colors'}
+              onClick={() => setActiveTab('colors')}
+              icon={<Palette size={14} />}
+              label={isEn ? 'Colors' : 'Couleurs'}
+            />
           </div>
 
+          {activeTab === 'colors' ? (
+            <ColorManagementPanel />
+          ) : (
           <div className="p-4 sm:p-5 space-y-4">
             {/* Toolbar / Search */}
             <div className="flex w-full sm:max-w-xs items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
@@ -1011,6 +1023,7 @@ export default function CategoriesAdminPage() {
               </>
             )}
           </div>
+          )}
         </div>
       </div>
 

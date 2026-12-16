@@ -30,6 +30,10 @@ const T = {
     filter_order_status: 'Statut commande',
     filter_delivery: 'Statut livraison',
     filter_payment: 'Paiement',
+    filter_sale_type: 'Type de vente',
+    sale_all: 'Toutes les ventes',
+    sale_wholesale: 'Vente en gros',
+    sale_regular: 'Vente simple',
     all: 'Tous',
     table_order: 'N° Commande',
     table_client: 'Client',
@@ -134,6 +138,7 @@ const T = {
     group_perfumes: 'Parfums',
     group_accessories: 'Accessoires',
     group_essences: 'Essences finies',
+    group_bulk_essences: 'Essences en vrac',
     group_diffuseurs: 'Diffuseurs',
     group_custom_perfumes: 'Parfums personnalisés',
     group_custom_essences: 'Essences personnalisées',
@@ -158,6 +163,10 @@ const T = {
     filter_order_status: 'Order status',
     filter_delivery: 'Delivery status',
     filter_payment: 'Payment',
+    filter_sale_type: 'Sale type',
+    sale_all: 'All sales',
+    sale_wholesale: 'Wholesale',
+    sale_regular: 'Regular sale',
     all: 'All',
     table_order: 'Order #',
     table_client: 'Client',
@@ -262,6 +271,7 @@ const T = {
     group_perfumes: 'Perfumes',
     group_accessories: 'Accessories',
     group_essences: 'Finished essences',
+    group_bulk_essences: 'Bulk essences',
     group_diffuseurs: 'Diffusers',
     group_custom_perfumes: 'Custom perfumes',
     group_custom_essences: 'Custom essences',
@@ -335,6 +345,7 @@ function allLines(order: BackendOrder): BackendOrderLine[] {
     ...(order.lignes_produit_fini_essence ?? []),
     ...(order.lignes_parfums_perso ?? []),
     ...(order.lignes_essence_personnalisee ?? []),
+    ...(order.lignes_formats_gros_essence ?? []),
     ...(order.lignes_diffuseurs ?? []),
   ];
 }
@@ -581,6 +592,7 @@ export default function OrdersPage() {
   const [statutFilter, setStatutFilter] = useState('');
   const [livraisonFilter, setLivraisonFilter] = useState('');
   const [paiementFilter, setPaiementFilter]   = useState('');
+  const [venteGrosFilter, setVenteGrosFilter] = useState<'tous' | 'true' | 'false'>('tous');
   const [showFilters, setShowFilters]   = useState(false);
 
   const [selected, setSelected]               = useState<BackendOrder | null>(null);
@@ -627,6 +639,7 @@ export default function OrdersPage() {
       if (statutFilter)    params.statut = statutFilter;
       if (livraisonFilter) params.statut_livraison = livraisonFilter;
       if (paiementFilter)  params.statut_paiement = paiementFilter;
+      if (venteGrosFilter !== 'tous') params.vente_gros = venteGrosFilter === 'true';
       if (nomFilter)       params.nom = nomFilter;
       if (search)          params.search = search;
 
@@ -641,13 +654,13 @@ export default function OrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statutFilter, livraisonFilter, paiementFilter, nomFilter, search, addToast]);
+  }, [page, statutFilter, livraisonFilter, paiementFilter, venteGrosFilter, nomFilter, search, addToast]);
 
   useEffect(() => {
     if (searchRef.current) clearTimeout(searchRef.current);
     searchRef.current = setTimeout(() => { setPage(1); fetchOrders(1); }, 400);
     return () => { if (searchRef.current) clearTimeout(searchRef.current); };
-  }, [search, nomFilter, statutFilter, livraisonFilter, paiementFilter]); // eslint-disable-line
+  }, [search, nomFilter, statutFilter, livraisonFilter, paiementFilter, venteGrosFilter]); // eslint-disable-line
 
   useEffect(() => { fetchOrders(page); }, [page]); // eslint-disable-line
 
@@ -817,6 +830,7 @@ export default function OrdersPage() {
             ...(order.lignes_produit_fini_essence ?? []).map(l => ({ ...l, type: 'produit-fini-essence' })),
             ...(order.lignes_parfums_perso ?? []).map(l => ({ ...l, type: 'parfum-personnalise' })),
             ...(order.lignes_essence_personnalisee ?? []).map(l => ({ ...l, type: 'essence-personnalisee' })),
+            ...(order.lignes_formats_gros_essence ?? []).map(l => ({ ...l, type: 'format-gros-essence' })),
             ...(order.lignes_diffuseurs ?? []).map(l => ({ ...l, type: 'diffuseur' })),
           ];
           trackPurchase({
@@ -855,7 +869,7 @@ export default function OrdersPage() {
   const visibleOngoingOrders   = ongoingOrders.slice((ongoingPage - 1) * ROWS_PER_TABLE, ongoingPage * ROWS_PER_TABLE);
   const visibleCompletedOrders = completedOrders.slice((completedPage - 1) * ROWS_PER_TABLE, completedPage * ROWS_PER_TABLE);
 
-  const activeFilterCount = [statutFilter, livraisonFilter, paiementFilter].filter(Boolean).length;
+  const activeFilterCount = [statutFilter, livraisonFilter, paiementFilter, venteGrosFilter === 'tous' ? '' : venteGrosFilter].filter(Boolean).length;
 
   return (
     <div className="space-y-6">
@@ -933,7 +947,7 @@ export default function OrdersPage() {
         </div>
 
         {showFilters && (
-          <div className="shadow-black/30 shadow-sm grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-3">
+          <div className="shadow-black/30 shadow-sm grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2 xl:grid-cols-4">
             <FilterGroup
               label={t('filter_order_status')}
               options={STATUT_OPTIONS}
@@ -958,6 +972,21 @@ export default function OrdersPage() {
               cfg={STATUT_PAIEMENT_CFG}
               allLabel={t('all')}
             />
+            <label className="space-y-1.5">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/40">{t('filter_sale_type')}</span>
+              <select
+                value={venteGrosFilter}
+                onChange={event => {
+                  setVenteGrosFilter(event.target.value as 'tous' | 'true' | 'false');
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-foreground outline-none focus:border-gold/50"
+              >
+                <option value="tous">{t('sale_all')}</option>
+                <option value="true">{t('sale_wholesale')}</option>
+                <option value="false">{t('sale_regular')}</option>
+              </select>
+            </label>
           </div>
         )}
       </div>
@@ -1593,6 +1622,7 @@ function OrderDetailModal({
     { title: t('group_perfumes'),        icon: <Package size={12} />, lines: order.lignes_parfums },
     { title: t('group_accessories'),     icon: <Package size={12} />, lines: order.lignes_accessoires },
     { title: t('group_essences'),        icon: <Package size={12} />, lines: order.lignes_produit_fini_essence },
+    { title: t('group_bulk_essences'),   icon: <Package size={12} />, lines: order.lignes_formats_gros_essence ?? [] },
     { title: t('group_diffuseurs'),      icon: <Package size={12} />, lines: order.lignes_diffuseurs },
     { title: t('group_custom_perfumes'), icon: <Package size={12} />, lines: order.lignes_parfums_perso },
     { title: t('group_custom_essences'), icon: <Package size={12} />, lines: order.lignes_essence_personnalisee },

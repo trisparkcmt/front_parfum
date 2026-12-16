@@ -55,6 +55,9 @@ function itemTypeLabel(type: string, isEn: boolean) {
   if (type === 'produit-fini-essence') {
     return isEn ? 'Perfume oil' : 'Huile de parfum';
   }
+  if (type === 'format-gros-essence') {
+    return isEn ? 'Bulk essence' : 'Essence en vrac';
+  }
   const map = PRODUCT_CATEGORY_LABELS as Record<string, string> | undefined;
   return map?.[type] ?? type.replace(/-/g, ' ');
 }
@@ -156,10 +159,25 @@ export default function CartPage() {
           ...line,
           type: 'essence-personnalisee' as const,
         })),
+        ...(cart.lignes_formats_gros_essence || []).map((line) => ({
+          ...line,
+          type: 'format-gros-essence' as const,
+        })),
       ]
     : [];
 
   const itemCount = allItems.reduce((acc, item) => acc + item.quantite, 0);
+  const wholesaleConfig = cart?.configuration_vente_gros;
+  const wholesalePerfumeQuantity = (cart?.lignes_parfums || [])
+    .filter(line => line.vente_gros)
+    .reduce((total, line) => total + line.quantite, 0);
+  const wholesaleOilQuantity = (cart?.lignes_produit_fini_essence || [])
+    .filter(line => line.vente_gros)
+    .reduce((total, line) => total + line.quantite, 0);
+  const wholesaleEssenceVolume = (cart?.lignes_formats_gros_essence || [])
+    .reduce((total, line) => total + (line.volume_ml || 0) * line.quantite, 0);
+  const hasWholesaleLines = wholesalePerfumeQuantity > 0 || wholesaleOilQuantity > 0 || wholesaleEssenceVolume > 0;
+  const hasSimpleLines = allItems.some(item => item.type !== 'format-gros-essence' && !item.vente_gros);
 
   const handleApplyPromo = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +304,8 @@ export default function CartPage() {
           ? 'diffuser'
           : item.type === 'produit-fini-essence'
           ? 'huile'
+          : item.type === 'format-gros-essence'
+          ? 'huile'
           : item.type === 'parfum-personnalise'
           ? 'custom-perfume'
           : 'custom-essence',
@@ -372,9 +392,15 @@ export default function CartPage() {
       if (popupWindow) {
         popupWindow.close();
       }
+      const minimumErrors = err?.response?.data?.minimums_vente_gros;
+      const minimumErrorMessage = minimumErrors && typeof minimumErrors === 'object'
+        ? Object.values(minimumErrors).filter(value => typeof value === 'string').join(' ')
+        : '';
       const msg =
         err?.response?.data?.detail ||
         err?.response?.data?.message ||
+        err?.response?.data?.panier ||
+        minimumErrorMessage ||
         t('order_error', {
           defaultValue: isEn ? 'An error occurred while placing the order.' : 'Erreur lors du passage de la commande.',
         });
@@ -497,6 +523,11 @@ export default function CartPage() {
                         <p className="text-[11px] text-gold font-semibold mb-1 uppercase tracking-widest">
                           {itemTypeLabel(item.type, isEn)}
                         </p>
+                        {(item.vente_gros || item.type === 'format-gros-essence') && (
+                          <span className="mb-1 inline-block rounded-full bg-gold/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gold">
+                            {isEn ? 'Wholesale' : 'Vente en gros'}
+                          </span>
+                        )}
                         <h3
                           onClick={() => handleOpenItem(item)}
                           className="font-display text-sm sm:text-base font-bold text-foreground truncate cursor-pointer hover:text-gold transition-colors"
@@ -552,6 +583,36 @@ export default function CartPage() {
             <h2 className="font-display text-xl font-bold mb-6">
               {t('summary', { defaultValue: isEn ? 'Order Summary' : 'Récapitulatif' })}
             </h2>
+
+            {hasWholesaleLines && (
+              <div className="mb-5 space-y-2 rounded-xl border border-gold/20 bg-gold/5 p-3 text-xs">
+                <p className="font-semibold text-gold">{isEn ? 'Wholesale minimums' : 'Minimums de vente en gros'}</p>
+                {wholesaleConfig && (
+                  <>
+                    {wholesalePerfumeQuantity > 0 && (
+                      <p className={wholesalePerfumeQuantity >= wholesaleConfig.minimum_parfums ? 'text-emerald-400' : 'text-foreground/65'}>
+                        {isEn ? 'Perfumes' : 'Parfums'}: {wholesalePerfumeQuantity}/{wholesaleConfig.minimum_parfums}
+                      </p>
+                    )}
+                    {wholesaleOilQuantity > 0 && (
+                      <p className={wholesaleOilQuantity >= wholesaleConfig.minimum_huiles ? 'text-emerald-400' : 'text-foreground/65'}>
+                        {isEn ? 'Bottled oils' : 'Huiles conditionnées'}: {wholesaleOilQuantity}/{wholesaleConfig.minimum_huiles}
+                      </p>
+                    )}
+                    {wholesaleEssenceVolume > 0 && (
+                      <p className={wholesaleEssenceVolume >= wholesaleConfig.minimum_essences_ml ? 'text-emerald-400' : 'text-foreground/65'}>
+                        {isEn ? 'Bulk essence' : 'Essences en vrac'}: {wholesaleEssenceVolume}/{wholesaleConfig.minimum_essences_ml} ml
+                      </p>
+                    )}
+                  </>
+                )}
+                {hasSimpleLines && wholesaleConfig?.autoriser_panier_mixte === false && (
+                  <p className="pt-1 text-amber-400">
+                    {isEn ? 'The current rules do not allow mixing wholesale and regular items.' : 'Les règles actuelles n’autorisent pas le mélange des achats simples et en gros.'}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="space-y-5 text-sm">
               <div className="flex justify-between text-foreground/70">

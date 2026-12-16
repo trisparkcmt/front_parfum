@@ -1,8 +1,10 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trash2, Paintbrush } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
+import { shopService } from '@/services/apiService';
+import { useToastStore } from '@/store/useToastStore';
 
 interface ColorPickerProps {
   value: string;
@@ -11,18 +13,39 @@ interface ColorPickerProps {
   className?: string;
 }
 
-export default function ColorPicker({ 
-  value, 
-  onChange, 
+export default function ColorPicker({
+  value,
+  onChange,
   label,
-  className = ''
+  className = '',
 }: ColorPickerProps) {
   const { i18n } = useTranslation();
   const isEn = i18n.language?.startsWith('en') ?? false;
+  const [colors, setColors] = useState<{ id: number; couleur_hex: string }[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const addToast = useToastStore(state => state.addToast);
 
-  // Determine if a color is selected (not empty, and a valid hex color)
-  const isColorSelected = /^#[0-9A-F]{6}$/i.test(value);
-  const displayColor = isColorSelected ? value : '#3f3f46'; // fallback neutral color (zinc-700)
+  useEffect(() => {
+    let active = true;
+    shopService.getPerfumeColors()
+      .then(data => {
+        if (active) setColors(data);
+      })
+      .catch(() => {
+        if (active) {
+          setLoadError(true);
+          addToast(isEn ? 'Unable to load available colors' : 'Impossible de charger les couleurs disponibles', 'error');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [addToast, isEn]);
 
   return (
     <div className={`space-y-2 ${className}`}>
@@ -31,68 +54,62 @@ export default function ColorPicker({
           {label}
         </span>
       )}
-      
-      <label className="flex items-center gap-3 bg-white/5 border border-white/10 rounded-xl p-3 cursor-pointer select-none">
-        {/* Color Preview Circle with transparent overlay input */}
-        <div 
-          className="relative flex-shrink-0 w-10 h-10 rounded-full border-2 border-white/20 hover:border-white/40 transition-all hover:scale-105 shadow-md flex items-center justify-center overflow-hidden"
-          style={{ 
-            backgroundColor: displayColor,
-            boxShadow: isColorSelected ? `0 0 12px ${value}50` : 'none'
-          }}
-        >
-          {!isColorSelected && (
-            <Paintbrush size={14} className="text-white/40" />
-          )}
-          
-          {/* Native color input covers the circle exactly */}
-          <input
-            type="color"
-            value={isColorSelected ? value : '#1a1a1a'}
-            onChange={(e) => onChange(e.target.value)}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-          />
-        </div>
 
-        {/* Info & Actions */}
-        <div className="flex-1 min-w-0">
-          {isColorSelected ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-foreground font-medium truncate">
-                {isEn ? 'Color Selected' : 'Couleur sélectionnée'}
+      {isLoading ? (
+        <div className="flex items-center gap-2 py-2 text-xs text-foreground/45" role="status">
+          <Loader2 size={14} className="animate-spin" />
+          {isEn ? 'Loading colors…' : 'Chargement des couleurs…'}
+        </div>
+      ) : (
+        <>
+          {loadError ? (
+            <p className="text-xs text-red-400">
+              {isEn ? 'Colors could not be loaded.' : 'Les couleurs n’ont pas pu être chargées.'}
+            </p>
+          ) : colors.length === 0 ? (
+            <p className="text-xs text-foreground/45">
+              {isEn ? 'No colors are available yet.' : 'Aucune couleur disponible pour le moment.'}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2" role="group" aria-label={label || (isEn ? 'Available colors' : 'Couleurs disponibles')}>
+              {colors.map(color => {
+                const isSelected = value.toLowerCase() === color.couleur_hex.toLowerCase();
+                return (
+                  <button
+                    key={color.id}
+                    type="button"
+                    onClick={() => onChange(color.couleur_hex)}
+                    aria-label={color.couleur_hex}
+                    aria-pressed={isSelected}
+                    title={color.couleur_hex}
+                    className={`h-9 w-9 rounded-full border-2 transition-transform hover:scale-110 ${
+                      isSelected ? 'border-gold ring-2 ring-gold/30' : 'border-white/25 hover:border-white/60'
+                    }`}
+                    style={{ backgroundColor: color.couleur_hex }}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {value && (
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-foreground/55">
+                {isEn ? 'Selected' : 'Sélectionnée'}: {value}
               </span>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.preventDefault(); // Stop click propagation so it doesn't trigger color picker
-                  e.stopPropagation();
-                  onChange('');
-                }}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-foreground/40 hover:text-red-400 transition-all relative z-10"
+                onClick={() => onChange('')}
+                className="rounded p-1 text-foreground/40 transition-colors hover:bg-white/10 hover:text-red-400"
                 title={isEn ? 'Clear color' : 'Effacer la couleur'}
+                aria-label={isEn ? 'Clear color' : 'Effacer la couleur'}
               >
-                <Trash2 size={14} />
+                <Trash2 size={13} />
               </button>
             </div>
-          ) : (
-            <div className="flex flex-col">
-              <span className="text-xs text-gold/80 font-medium animate-pulse">
-                {isEn ? 'Please select a color' : 'Veuillez choisir une couleur'}
-              </span>
-              <span className="text-[10px] text-foreground/30">
-                {isEn ? 'Click the circle or button' : 'Cliquez sur le cercle ou le bouton'}
-              </span>
-            </div>
           )}
-        </div>
-
-        {/* Action Button */}
-        <div
-          className="px-3 py-1.5 bg-gold/10 hover:bg-gold/20 border border-gold/30 text-gold hover:text-gold-light text-xs font-semibold rounded-lg transition-all"
-        >
-          {isEn ? 'Choose...' : 'Choisir...'}
-        </div>
-      </label>
+        </>
+      )}
     </div>
   );
 }

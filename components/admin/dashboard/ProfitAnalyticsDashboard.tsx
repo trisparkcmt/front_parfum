@@ -41,6 +41,9 @@ const TP = {
     end_date: 'Date de fin',
     order_status: 'Statut de la commande',
     payment_status: 'Statut du paiement',
+    sale_type: 'Type de vente',
+    sale_all: 'Toutes les ventes',
+    sale_wholesale: 'Vente en gros',
     status_all: 'Tous les statuts (sauf annulées)',
     status_validated: 'Validées',
     status_pending: 'En attente',
@@ -134,6 +137,9 @@ const TP = {
     end_date: 'End Date',
     order_status: 'Order Status',
     payment_status: 'Payment Status',
+    sale_type: 'Sale type',
+    sale_all: 'All sales',
+    sale_wholesale: 'Wholesale only',
     status_all: 'All statuses (except canceled)',
     status_validated: 'Validated',
     status_pending: 'Pending',
@@ -231,7 +237,7 @@ function formatFCFA(val: string | number | undefined | null): string {
 interface ProfitAnalyticsDashboardProps {
   initialData?: StatistiquesBeneficesResponse | any | null;
   isLoading?: boolean;
-  onFetchWithFilters?: (params: { date_debut?: string; date_fin?: string; statut?: string; statut_paiement?: string }) => void;
+  onFetchWithFilters?: (params: { date_debut?: string; date_fin?: string; statut?: string; statut_paiement?: string; type_vente?: 'toutes' | 'gros' }) => void;
 }
 
 export default function ProfitAnalyticsDashboard({
@@ -247,6 +253,7 @@ export default function ProfitAnalyticsDashboard({
   const [dateFin, setDateFin] = useState('');
   const [statut, setStatut] = useState('tous');
   const [statutPaiement, setStatutPaiement] = useState('payé');
+  const [typeVente, setTypeVente] = useState<'toutes' | 'gros'>('toutes');
   const [profitData, setProfitData] = useState<any | null>(initialData || null);
   const [internalLoading, setInternalLoading] = useState(!initialData);
   const loading = externalLoading !== undefined ? externalLoading : internalLoading;
@@ -270,6 +277,7 @@ export default function ProfitAnalyticsDashboard({
     if (dateFin) params.date_fin = dateFin;
     if (statut && statut !== 'tous' && statut !== 'all') params.statut = statut;
     if (statutPaiement) params.statut_paiement = statutPaiement;
+    params.type_vente = typeVente;
 
     if (onFetchWithFilters) {
       onFetchWithFilters(params);
@@ -292,7 +300,7 @@ export default function ProfitAnalyticsDashboard({
     } finally {
       setInternalLoading(false);
     }
-  }, [dateDebut, dateFin, statut, statutPaiement, onFetchWithFilters, addToast]);
+  }, [dateDebut, dateFin, statut, statutPaiement, typeVente, onFetchWithFilters, addToast]);
 
   useEffect(() => {
     if (!initialData) {
@@ -320,6 +328,11 @@ export default function ProfitAnalyticsDashboard({
   const catLabo = parCategorie.laboratoire;
   const catDiffuseurs = parCategorie.diffuseurs;
   const catEssences = parCategorie.essences;
+  const wholesaleCategories = [
+    { key: 'parfums_gros', label: isEn ? 'Wholesale perfumes' : 'Parfums en gros' },
+    { key: 'huiles_gros', label: isEn ? 'Bottled oils' : 'Huiles conditionnées' },
+    { key: 'essences_gros', label: isEn ? 'Bulk essences' : 'Essences en vrac' },
+  ];
 
   // Legacy arrays if present
   const produits = Array.isArray(profitData?.produits) ? profitData.produits : [];
@@ -359,7 +372,7 @@ export default function ProfitAnalyticsDashboard({
         </div>
 
         {/* Filters Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-white/5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 pt-3 border-t border-white/5">
           {/* 1. Statut Paiement (Important parameter from doc) */}
           <div>
             <label className="block text-[10px] font-bold text-foreground/50 uppercase tracking-wider mb-1.5 flex items-center gap-1">
@@ -418,6 +431,20 @@ export default function ProfitAnalyticsDashboard({
               onChange={(e) => setDateFin(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-foreground outline-none focus:border-gold"
             />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold text-foreground/50 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+              <Filter size={12} /> {tp('sale_type')}
+            </label>
+            <select
+              value={typeVente}
+              onChange={event => setTypeVente(event.target.value as 'toutes' | 'gros')}
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-foreground outline-none focus:border-gold cursor-pointer"
+            >
+              <option value="toutes" className="bg-neutral-900 text-white">{tp('sale_all')}</option>
+              <option value="gros" className="bg-neutral-900 text-white">{tp('sale_wholesale')}</option>
+            </select>
           </div>
         </div>
 
@@ -623,6 +650,40 @@ export default function ProfitAnalyticsDashboard({
               </div>
             </div>
 
+            {typeVente === 'gros' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {wholesaleCategories.map(category => {
+                  const data = parCategorie[category.key];
+                  return (
+                    <div key={category.key} className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-foreground">{category.label}</span>
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-foreground/60">
+                          {data?.nb_lignes ?? 0} {tp('lines')}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-foreground/50">{tp('col_revenue')}:</span>
+                          <span className="font-semibold">{formatFCFA(data?.chiffre_affaires)}</span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-foreground/50">{tp('col_cost')}:</span>
+                          <span className="text-foreground/60">{formatFCFA(data?.cout_total)}</span>
+                        </div>
+                        <div className="flex justify-between border-t border-white/5 pt-1.5 text-xs">
+                          <span className="text-foreground/50">{tp('col_profit')}:</span>
+                          <span className="font-extrabold text-emerald-400">+{formatFCFA(data?.benefice)}</span>
+                        </div>
+                        <p className="pt-1 text-[10px] text-foreground/40">
+                          {isEn ? 'Quantity sold' : 'Quantité vendue'}: {Number(data?.quantite ?? 0).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* 1. Parfums */}
               <div className="bg-white/5 rounded-xl border border-white/10 p-4 space-y-3">
@@ -822,6 +883,7 @@ export default function ProfitAnalyticsDashboard({
                 </div>
               </div>
             </div>
+            )}
           </div>
 
           {/* ── Section 4: Essence Lots Detail (if essences detail present) ── */}

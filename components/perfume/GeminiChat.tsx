@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useRouter } from 'next/navigation';
 import i18n from 'i18next';
 import AppImage from '@/components/ui/AppImage';
 import {
@@ -65,6 +66,7 @@ const dict = {
     recommendedEssences: 'Essences recommandées',
     proposedAccessories: 'Accessoires proposés',
     addComposition: 'Ajouter la composition',
+    viewCart: 'Voir le panier',
     addAllToCart: 'Tout ajouter au panier',
     creationIa: 'Création IA',
     toastError: 'Une erreur est survenue avec le Sommelier IA',
@@ -123,6 +125,7 @@ const dict = {
     recommendedEssences: 'Recommended Essences',
     proposedAccessories: 'Suggested Accessories',
     addComposition: 'Add Custom Formula to Cart',
+    viewCart: 'View cart',
     addAllToCart: 'Add All Suggestions to Cart',
     creationIa: 'AI Creation',
     toastError: 'An error occurred with the AI Sommelier',
@@ -732,15 +735,25 @@ function UserBubble({ text, metadata }: { text: string; metadata?: Record<string
 function ProductCard({
   image, name, price, onAdd, onClick,
 }: {
-  image?: string; name: string; price: string | number; onAdd: () => void; onClick?: () => void;
+  image?: string; name: string; price: string | number; onAdd: () => Promise<boolean>; onClick?: () => void;
 }) {
   const [added, setAdded] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+  const router = useRouter();
   const t = dict[getLang()];
-  const handleAdd = (event?: React.MouseEvent<HTMLButtonElement>) => {
+  const handleAdd = async (event?: React.MouseEvent<HTMLButtonElement>) => {
     event?.stopPropagation();
-    onAdd();
-    setAdded(true);
-    setTimeout(() => setAdded(false), 2000);
+    if (added) {
+      router.push('/cart');
+      return;
+    }
+
+    setIsAdding(true);
+    try {
+      setAdded(await onAdd());
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   return (
@@ -777,12 +790,13 @@ function ProductCard({
       </div>
       <button
         type="button"
-        onClick={handleAdd}
-        className={`mt-auto w-full py-2.5 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all border-t border-white/5 ${
+        onClick={event => { void handleAdd(event); }}
+        disabled={isAdding}
+        className={`mt-auto w-full py-2.5 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all border-t border-white/5 disabled:opacity-60 ${
           added ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 hover:bg-gold hover:text-black text-foreground/60'
         }`}
       >
-        {added ? <span>{t.added}</span> : <><Plus size={11} /><span>{t.add}</span></>}
+        {isAdding ? <Loader2 size={12} className="animate-spin" /> : added ? <><ShoppingBag size={11} /><span>{t.viewCart}</span></> : <><Plus size={11} /><span>{t.add}</span></>}
       </button>
     </div>
   );
@@ -872,9 +886,11 @@ function AiBubble({
 
   const [showNameModal, setShowNameModal] = useState(false);
   const [isAddingComposition, setIsAddingComposition] = useState(false);
+  const [compositionAddedToCart, setCompositionAddedToCart] = useState(false);
   const [savedPerfumeId, setSavedPerfumeId] = useState<number | null>(null);
   const [modalProductId, setModalProductId] = useState<string | null>(null);
   const [modalProductType, setModalProductType] = useState<'perfume' | 'accessory' | 'diffuseur'>('perfume');
+  const router = useRouter();
 
   useEffect(() => {
     if (!animateText) {
@@ -932,12 +948,14 @@ function AiBubble({
     setModalProductId(null);
   }, []);
 
-  const handleAddProduct = (p: AiProduct) => {
-    addProduct(buildProductFromAiProduct(p));
+  const handleAddProduct = async (p: AiProduct) => {
+    await addProduct(buildProductFromAiProduct(p));
+    return !useCartStore.getState().error;
   };
 
-  const handleAddAccessory = (a: Accessory) => {
-    addProduct(buildProductFromAccessory(a));
+  const handleAddAccessory = async (a: Accessory) => {
+    await addProduct(buildProductFromAccessory(a));
+    return !useCartStore.getState().error;
   };
 
   const handleTypingComplete = useCallback(() => {
@@ -964,7 +982,10 @@ function AiBubble({
     setIsAddingComposition(true);
     try {
       await addCustomPerfume(savedPerfumeId, 1, undefined, { silent: true });
+      const cartError = useCartStore.getState().error;
+      if (cartError) throw new Error(cartError);
 
+      setCompositionAddedToCart(true);
       setShowNameModal(false);
       addToast(t.addCartSuccess, 'success');
     } catch {
@@ -1137,7 +1158,10 @@ function AiBubble({
                   image={product.images?.[0]}
                   name={product.name}
                   price={product.price}
-                  onAdd={() => { addProduct(product); }}
+                  onAdd={async () => {
+                    await addProduct(product);
+                    return !useCartStore.getState().error;
+                  }}
                   onClick={() => openProductDetail(product)}
                 />
               ))}
@@ -1171,11 +1195,17 @@ function AiBubble({
           <div className="flex flex-wrap gap-2">
             {hasComposition && (
               <button
-                onClick={() => setShowNameModal(true)}
+                onClick={() => {
+                  if (compositionAddedToCart) {
+                    router.push('/cart');
+                    return;
+                  }
+                  setShowNameModal(true);
+                }}
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gold text-black font-bold text-xs uppercase tracking-wider hover:bg-gold/80 transition-all active:scale-95 shadow-lg shadow-gold/20"
               >
-                <ShoppingCart size={13} />
-                {t.addComposition}
+                {compositionAddedToCart ? <ShoppingBag size={13} /> : <ShoppingCart size={13} />}
+                {compositionAddedToCart ? t.viewCart : t.addComposition}
               </button>
             )}
             {(hasProducts || hasAccessories) && (

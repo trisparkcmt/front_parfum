@@ -1,0 +1,609 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Loader2, Plus, RefreshCw, Save, Trash2, Edit2, Settings2 } from 'lucide-react';
+import { shopService, labService, type WholesaleConfiguration, type WholesaleEssenceFormat, type WholesalePriceTier } from '@/services/apiService';
+import type { Essence } from '@/types';
+import { SlideOver } from '@/components/ui/SlideOver';
+import { useToastStore } from '@/store/useToastStore';
+import { useTranslation } from 'react-i18next';
+import { fetchAllCatalogPages } from '@/lib/catalogUtils';
+import { extractApiError } from '@/lib/apiError';
+
+type WholesaleType = WholesalePriceTier['type_produit'];
+type AdminProductOption = { id: number; label: string };
+type FormatForm = {
+  essence: string;
+  nom: string;
+  volume_ml: string;
+  prix_unitaire: string;
+  marge_minimale_pct: string;
+  actif: boolean;
+};
+type TierForm = {
+  quantite_min: string;
+  prix_unitaire: string;
+  marge_minimale_pct: string;
+  actif: boolean;
+};
+
+const emptyFormatForm: FormatForm = {
+  essence: '',
+  nom: '',
+  volume_ml: '',
+  prix_unitaire: '',
+  marge_minimale_pct: '20.00',
+  actif: true,
+};
+const emptyTierForm: TierForm = {
+  quantite_min: '',
+  prix_unitaire: '',
+  marge_minimale_pct: '20.00',
+  actif: true,
+};
+
+function records(value: unknown): Record<string, unknown>[] {
+  if (Array.isArray(value)) return value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object');
+  if (!value || typeof value !== 'object') return [];
+  const data = value as Record<string, unknown>;
+  const result = data.results ?? data.resultats;
+  return Array.isArray(result) ? result.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object') : [];
+}
+
+function toOptions(value: unknown, fallbackName: (record: Record<string, unknown>) => string): AdminProductOption[] {
+  return records(value)
+    .map(record => ({ id: Number(record.id), label: fallbackName(record) }))
+    .filter(option => Number.isInteger(option.id) && option.id > 0 && option.label);
+}
+
+function unwrapEssenceName(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return String(record.nom ?? '');
+  }
+  return '';
+}
+
+function formatPrice(value: string | number) {
+  return `${Number(value).toLocaleString('fr-FR')} FCFA`;
+}
+
+export default function WholesaleAdminPage() {
+  const { i18n } = useTranslation();
+  const isEn = i18n.language?.startsWith('en') ?? false;
+  const addToast = useToastStore(state => state.addToast);
+  const [configuration, setConfiguration] = useState<WholesaleConfiguration | null>(null);
+  const [formats, setFormats] = useState<WholesaleEssenceFormat[]>([]);
+  const [essences, setEssences] = useState<Essence[]>([]);
+  const [products, setProducts] = useState<Record<WholesaleType, AdminProductOption[]>>({
+    parfum: [],
+    huile: [],
+    format_essence: [],
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [isSavingConfiguration, setIsSavingConfiguration] = useState(false);
+  const [activeSection, setActiveSection] = useState<'formats' | 'tiers'>('formats');
+  const [selectedType, setSelectedType] = useState<WholesaleType>('parfum');
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [tiers, setTiers] = useState<WholesalePriceTier[]>([]);
+  const [tiersLoading, setTiersLoading] = useState(false);
+  const [isFormatModalOpen, setIsFormatModalOpen] = useState(false);
+  const [editingFormat, setEditingFormat] = useState<WholesaleEssenceFormat | null>(null);
+  const [formatForm, setFormatForm] = useState<FormatForm>(emptyFormatForm);
+  const [formatError, setFormatError] = useState('');
+  const [isSavingFormat, setIsSavingFormat] = useState(false);
+  const [isTierModalOpen, setIsTierModalOpen] = useState(false);
+  const [editingTier, setEditingTier] = useState<WholesalePriceTier | null>(null);
+  const [tierForm, setTierForm] = useState<TierForm>(emptyTierForm);
+  const [tierError, setTierError] = useState('');
+  const [isSavingTier, setIsSavingTier] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      shopService.getWholesaleConfiguration(),
+      shopService.getWholesaleEssenceFormats({ actif: true }),
+      shopService.getWholesaleEssenceFormats({ actif: false }),
+      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getPerfumes({ page, limit: 100 })),
+      fetchAllCatalogPages<Record<string, unknown>>(page => shopService.getFinishedEssences({ page })),
+      labService.getEssences(),
+    ]).then(([config, activeFormats, inactiveFormats, perfumeData, oilData, essenceData]) => {
+      if (!active) return;
+      const allFormats = [...activeFormats, ...inactiveFormats]
+        .filter((format, index, list) => list.findIndex(item => item.id === format.id) === index);
+      setConfiguration(config);
+      setFormats(allFormats);
+      setEssences(essenceData);
+      const perfumeOptions = toOptions(perfumeData, item => String(item.nom ?? item.name ?? ''));
+      const oilOptions = toOptions(oilData, item => {
+        return `${String(item.essence_nom ?? unwrapEssenceName(item.essence_details ?? item.essence))} - ${item.taille_ml ?? ''} ml`;
+      });
+      const formatOptions = allFormats.map(format => ({
+        id: format.id,
+        label: `${format.nom || format.essence_nom} - ${format.volume_ml} ml`,
+      }));
+      setProducts({ parfum: perfumeOptions, huile: oilOptions, format_essence: formatOptions });
+      setSelectedProductId(String(perfumeOptions[0]?.id ?? ''));
+    }).catch(() => {
+      if (active) {
+        setLoadError(true);
+        addToast(isEn ? 'Unable to load wholesale settings.' : 'Impossible de charger la configuration de gros.', 'error');
+      }
+    }).finally(() => {
+      if (active) setIsLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [addToast, isEn]);
+
+  useEffect(() => {
+    if (!selectedProductId) return;
+    let active = true;
+    shopService.getWholesalePriceTiers({
+      type_produit: selectedType,
+      produit_id: Number(selectedProductId),
+    }).then(data => {
+      if (active) setTiers(data);
+    }).catch(() => {
+      if (active) {
+        setTiers([]);
+        addToast(isEn ? 'Unable to load price tiers.' : 'Impossible de charger les paliers de prix.', 'error');
+      }
+    }).finally(() => {
+      if (active) setTiersLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [addToast, isEn, selectedProductId, selectedType]);
+
+  const currentProducts = products[selectedType];
+  const selectedProduct = useMemo(
+    () => currentProducts.find(product => String(product.id) === selectedProductId),
+    [currentProducts, selectedProductId]
+  );
+
+  const saveConfiguration = async () => {
+    if (!configuration) return;
+    setIsSavingConfiguration(true);
+    try {
+      const { minimum_parfums, minimum_huiles, minimum_essences_ml, autoriser_panier_mixte } = configuration;
+      const updated = await shopService.updateWholesaleConfiguration({
+        minimum_parfums,
+        minimum_huiles,
+        minimum_essences_ml,
+        autoriser_panier_mixte,
+      });
+      setConfiguration(updated);
+      addToast(isEn ? 'Wholesale rules saved.' : 'Règles de vente en gros enregistrées.', 'success');
+    } catch (error) {
+      addToast(extractApiError(error, isEn ? 'Unable to save wholesale rules.' : 'Impossible d’enregistrer les règles de gros.'), 'error');
+    } finally {
+      setIsSavingConfiguration(false);
+    }
+  };
+
+  const closeFormatModal = () => {
+    setIsFormatModalOpen(false);
+    setEditingFormat(null);
+    setFormatForm(emptyFormatForm);
+    setFormatError('');
+  };
+
+  const openNewFormat = () => {
+    setEditingFormat(null);
+    setFormatForm({ ...emptyFormatForm, essence: essences[0] ? String(essences[0].id) : '' });
+    setFormatError('');
+    setIsFormatModalOpen(true);
+  };
+
+  const openEditFormat = (format: WholesaleEssenceFormat) => {
+    setEditingFormat(format);
+    setFormatForm({
+      essence: String(format.essence),
+      nom: format.nom || '',
+      volume_ml: String(format.volume_ml),
+      prix_unitaire: format.prix_unitaire,
+      marge_minimale_pct: format.marge_minimale_pct,
+      actif: format.actif,
+    });
+    setFormatError('');
+    setIsFormatModalOpen(true);
+  };
+
+  const saveFormat = async () => {
+    const payload = {
+      essence: Number(formatForm.essence),
+      nom: formatForm.nom.trim(),
+      volume_ml: Number(formatForm.volume_ml),
+      prix_unitaire: formatForm.prix_unitaire,
+      marge_minimale_pct: formatForm.marge_minimale_pct,
+      actif: formatForm.actif,
+    };
+    if (!payload.essence || !Number.isInteger(payload.volume_ml) || payload.volume_ml <= 0 || !payload.prix_unitaire.trim()) {
+      setFormatError(isEn ? 'Select an essence, volume and unit price.' : 'Sélectionnez une essence, un volume et un prix unitaire.');
+      return;
+    }
+    setIsSavingFormat(true);
+    setFormatError('');
+    try {
+      if (editingFormat) {
+        const updated = await shopService.updateWholesaleEssenceFormat(editingFormat.id, payload);
+        setFormats(previous => previous.map(format => format.id === updated.id ? updated : format));
+        setProducts(previous => ({
+          ...previous,
+          format_essence: previous.format_essence.map(product => product.id === updated.id
+            ? { id: updated.id, label: `${updated.nom || updated.essence_nom} - ${updated.volume_ml} ml` }
+            : product),
+        }));
+      } else {
+        const created = await shopService.createWholesaleEssenceFormat(payload);
+        setFormats(previous => [...previous, created]);
+        setProducts(previous => ({
+          ...previous,
+          format_essence: [...previous.format_essence, {
+            id: created.id,
+            label: `${created.nom || created.essence_nom} - ${created.volume_ml} ml`,
+          }],
+        }));
+      }
+      closeFormatModal();
+      addToast(isEn ? 'Bulk essence format saved.' : 'Format d’essence en vrac enregistré.', 'success');
+    } catch (error) {
+      const message = extractApiError(error, isEn ? 'The format could not be saved. Check stock and margin requirements.' : 'Le format n’a pas pu être enregistré. Vérifiez le stock et la marge minimale.');
+      setFormatError(message);
+      addToast(message, 'error');
+    } finally {
+      setIsSavingFormat(false);
+    }
+  };
+
+  const deleteFormat = async (format: WholesaleEssenceFormat) => {
+    if (!window.confirm(isEn ? `Delete ${format.nom || format.essence_nom}?` : `Supprimer ${format.nom || format.essence_nom} ?`)) return;
+    try {
+      await shopService.deleteWholesaleEssenceFormat(format.id);
+      setFormats(previous => previous.filter(item => item.id !== format.id));
+      setProducts(previous => ({
+        ...previous,
+        format_essence: previous.format_essence.filter(item => item.id !== format.id),
+      }));
+      if (selectedType === 'format_essence' && selectedProductId === String(format.id)) {
+        setSelectedProductId('');
+      }
+      addToast(isEn ? 'Format deleted.' : 'Format supprimé.', 'success');
+    } catch {
+      addToast(isEn ? 'Unable to delete format. It may be used by a cart or order.' : 'Impossible de supprimer le format. Il est peut-être utilisé dans un panier ou une commande.', 'error');
+    }
+  };
+
+  const closeTierModal = () => {
+    setIsTierModalOpen(false);
+    setEditingTier(null);
+    setTierForm(emptyTierForm);
+    setTierError('');
+  };
+
+  const openNewTier = () => {
+    setEditingTier(null);
+    setTierForm(emptyTierForm);
+    setTierError('');
+    setIsTierModalOpen(true);
+  };
+
+  const openEditTier = (tier: WholesalePriceTier) => {
+    setEditingTier(tier);
+    setTierForm({
+      quantite_min: String(tier.quantite_min),
+      prix_unitaire: tier.prix_unitaire,
+      marge_minimale_pct: tier.marge_minimale_pct,
+      actif: tier.actif,
+    });
+    setTierError('');
+    setIsTierModalOpen(true);
+  };
+
+  const saveTier = async () => {
+    const quantiteMin = Number(tierForm.quantite_min);
+    if (!selectedProductId || !Number.isInteger(quantiteMin) || quantiteMin < 1 || !tierForm.prix_unitaire.trim()) {
+      setTierError(isEn ? 'Enter a minimum quantity and unit price.' : 'Saisissez une quantité minimale et un prix unitaire.');
+      return;
+    }
+    setIsSavingTier(true);
+    setTierError('');
+    try {
+      if (editingTier) {
+        const updated = await shopService.updateWholesalePriceTier(editingTier.id, {
+          quantite_min: quantiteMin,
+          prix_unitaire: tierForm.prix_unitaire,
+          marge_minimale_pct: tierForm.marge_minimale_pct,
+          actif: tierForm.actif,
+        });
+        setTiers(previous => previous.map(tier => tier.id === updated.id ? updated : tier));
+      } else {
+        const created = await shopService.createWholesalePriceTier({
+          type_produit: selectedType,
+          produit_id: Number(selectedProductId),
+          quantite_min: quantiteMin,
+          prix_unitaire: tierForm.prix_unitaire,
+          marge_minimale_pct: tierForm.marge_minimale_pct,
+          actif: tierForm.actif,
+        });
+        setTiers(previous => [...previous, created].sort((a, b) => a.quantite_min - b.quantite_min));
+      }
+      closeTierModal();
+      addToast(isEn ? 'Price tier saved.' : 'Palier de prix enregistré.', 'success');
+    } catch (error) {
+      const message = extractApiError(error, isEn ? 'The tier could not be saved. Check margin and price order.' : 'Le palier n’a pas pu être enregistré. Vérifiez la marge et la progression des prix.');
+      setTierError(message);
+      addToast(message, 'error');
+    } finally {
+      setIsSavingTier(false);
+    }
+  };
+
+  const deleteTier = async (tier: WholesalePriceTier) => {
+    if (!window.confirm(isEn ? 'Delete this price tier?' : 'Supprimer ce palier de prix ?')) return;
+    try {
+      await shopService.deleteWholesalePriceTier(tier.id);
+      setTiers(previous => previous.filter(item => item.id !== tier.id));
+      addToast(isEn ? 'Price tier deleted.' : 'Palier supprimé.', 'success');
+    } catch {
+      addToast(isEn ? 'Unable to delete price tier.' : 'Impossible de supprimer le palier.', 'error');
+    }
+  };
+
+  const typeLabel = (type: WholesaleType) => type === 'parfum'
+    ? (isEn ? 'Perfume' : 'Parfum')
+    : type === 'huile'
+      ? (isEn ? 'Bottled oil' : 'Huile conditionnée')
+      : (isEn ? 'Bulk essence format' : 'Format d’essence en vrac');
+
+  const inputClass = 'w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-foreground outline-none focus:border-gold/50';
+
+  if (isLoading) {
+    return <div className="flex min-h-[50vh] items-center justify-center text-gold" role="status"><Loader2 size={30} className="animate-spin" /></div>;
+  }
+
+  if (loadError || !configuration) {
+    return (
+      <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-8 text-center">
+        <AlertCircle size={24} className="mx-auto text-red-400" />
+        <p className="mt-3 text-sm text-red-300">{isEn ? 'Wholesale settings could not be loaded.' : 'La configuration de gros n’a pas pu être chargée.'}</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-gold">
+          <RefreshCw size={13} />{isEn ? 'Reload' : 'Recharger'}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <header className="border-b border-white/10 pb-4">
+        <h1 className="text-xl font-semibold text-foreground">{isEn ? 'Wholesale sales' : 'Ventes en gros'}</h1>
+        <p className="mt-1 text-sm text-foreground/45">
+          {isEn ? 'Configure minimums, bulk formats and decreasing price tiers.' : 'Configurez les minimums, les formats en vrac et les paliers de prix dégressifs.'}
+        </p>
+      </header>
+
+      <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
+        <div className="mb-5 flex items-center gap-2">
+          <Settings2 size={17} className="text-gold" />
+          <h2 className="text-sm font-semibold text-foreground">{isEn ? 'Global rules' : 'Règles globales'}</h2>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {([
+            ['minimum_parfums', isEn ? 'Perfume minimum (units)' : 'Minimum parfums (unités)'],
+            ['minimum_huiles', isEn ? 'Bottled oil minimum (bottles)' : 'Minimum huiles conditionnées (flacons)'],
+            ['minimum_essences_ml', isEn ? 'Bulk essence minimum (ml)' : 'Minimum essences en vrac (ml)'],
+          ] as const).map(([field, label]) => (
+            <label key={field} className="space-y-1.5">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{label}</span>
+              <input
+                type="number"
+                min={1}
+                value={configuration[field]}
+                onChange={event => setConfiguration(previous => previous ? { ...previous, [field]: Math.max(1, Number(event.target.value) || 1) } : previous)}
+                className={inputClass}
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={configuration.autoriser_panier_mixte}
+              onChange={event => setConfiguration(previous => previous ? { ...previous, autoriser_panier_mixte: event.target.checked } : previous)}
+              className="h-4 w-4 accent-amber-400"
+            />
+            <span className="text-xs text-foreground/70">
+              {isEn ? 'Allow regular and wholesale items in one cart' : 'Autoriser les achats simples et en gros dans un panier'}
+            </span>
+          </label>
+        </div>
+        <button
+          type="button"
+          onClick={() => void saveConfiguration()}
+          disabled={isSavingConfiguration}
+          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gold px-4 py-2.5 text-xs font-semibold text-black disabled:opacity-50"
+        >
+          {isSavingConfiguration ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+          {isEn ? 'Save rules' : 'Enregistrer les règles'}
+        </button>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
+        <div className="flex gap-5 border-b border-white/10 px-5">
+          <button type="button" onClick={() => setActiveSection('formats')} className={`border-b-2 py-4 text-xs font-semibold ${activeSection === 'formats' ? 'border-gold text-gold' : 'border-transparent text-foreground/45'}`}>
+            {isEn ? 'Bulk essence formats' : 'Formats d’essence en vrac'}
+          </button>
+          <button type="button" onClick={() => setActiveSection('tiers')} className={`border-b-2 py-4 text-xs font-semibold ${activeSection === 'tiers' ? 'border-gold text-gold' : 'border-transparent text-foreground/45'}`}>
+            {isEn ? 'Price tiers' : 'Paliers de prix'}
+          </button>
+        </div>
+
+        {activeSection === 'formats' ? (
+          <div className="space-y-4 p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">{isEn ? 'Bulk essence formats' : 'Formats d’essence en vrac'}</h2>
+                <p className="mt-1 text-xs text-foreground/40">{isEn ? 'Each format consumes its configured volume from essence stock.' : 'Chaque format consomme le volume configuré du stock d’essence.'}</p>
+              </div>
+              <button type="button" onClick={openNewFormat} className="inline-flex items-center gap-2 rounded-lg bg-gold px-3 py-2 text-xs font-semibold text-black">
+                <Plus size={13} />{isEn ? 'Add format' : 'Ajouter un format'}
+              </button>
+            </div>
+            {formats.length === 0 ? (
+              <p className="rounded-xl border border-white/10 py-8 text-center text-xs text-foreground/45">{isEn ? 'No bulk formats configured.' : 'Aucun format en vrac configuré.'}</p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full min-w-[760px] text-left text-xs">
+                  <thead><tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-foreground/40">
+                    <th className="px-3 py-3">{isEn ? 'Essence / format' : 'Essence / format'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Volume' : 'Volume'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Unit price' : 'Prix unitaire'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Margin floor' : 'Marge minimale'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Available ml' : 'Stock disponible (ml)'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Status' : 'Statut'}</th>
+                    <th className="px-3 py-3 text-right">{isEn ? 'Actions' : 'Actions'}</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-white/5">
+                    {formats.map(format => (
+                      <tr key={format.id}>
+                        <td className="px-3 py-3"><span className="font-medium">{format.essence_nom}</span><span className="block text-foreground/40">{format.nom}</span></td>
+                        <td className="px-3 py-3">{format.volume_ml.toLocaleString()} ml</td>
+                        <td className="px-3 py-3">{formatPrice(format.prix_unitaire)}</td>
+                        <td className="px-3 py-3">{format.marge_minimale_pct}%</td>
+                        <td className="px-3 py-3">{Number(format.stock_disponible_ml).toLocaleString()} ml</td>
+                        <td className="px-3 py-3"><span className={format.actif ? 'text-emerald-400' : 'text-foreground/35'}>{format.actif ? (isEn ? 'Active' : 'Actif') : (isEn ? 'Inactive' : 'Inactif')}</span></td>
+                        <td className="px-3 py-3"><div className="flex justify-end gap-1">
+                          <button type="button" onClick={() => openEditFormat(format)} aria-label={isEn ? 'Edit format' : 'Modifier le format'} className="rounded-md p-2 text-foreground/45 hover:text-gold"><Edit2 size={13} /></button>
+                          <button type="button" onClick={() => void deleteFormat(format)} aria-label={isEn ? 'Delete format' : 'Supprimer le format'} className="rounded-md p-2 text-foreground/45 hover:text-red-400"><Trash2 size={13} /></button>
+                        </div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4 p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Product family' : 'Famille de produit'}</span>
+                  <select value={selectedType} onChange={event => {
+                    const nextType = event.target.value as WholesaleType;
+                    setSelectedType(nextType);
+                    setSelectedProductId(String(products[nextType][0]?.id ?? ''));
+                    setTiers([]);
+                    setTiersLoading(Boolean(products[nextType][0]));
+                  }} className={inputClass}>
+                    {(['parfum', 'huile', 'format_essence'] as WholesaleType[]).map(type => <option key={type} value={type}>{typeLabel(type)}</option>)}
+                  </select>
+                </label>
+                <label className="space-y-1.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Product' : 'Produit'}</span>
+                  <select value={selectedProductId} onChange={event => {
+                    setSelectedProductId(event.target.value);
+                    setTiers([]);
+                    setTiersLoading(Boolean(event.target.value));
+                  }} className={inputClass}>
+                    {currentProducts.map(product => <option key={product.id} value={product.id}>{product.label}</option>)}
+                  </select>
+                </label>
+              </div>
+              <button type="button" onClick={openNewTier} disabled={!selectedProductId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-3 py-2.5 text-xs font-semibold text-black disabled:opacity-50">
+                <Plus size={13} />{isEn ? 'Add tier' : 'Ajouter un palier'}
+              </button>
+            </div>
+            {selectedProduct && <p className="text-xs text-foreground/45">{typeLabel(selectedType)} · {selectedProduct.label}</p>}
+            {tiersLoading ? (
+              <div className="flex justify-center py-10 text-gold"><Loader2 size={20} className="animate-spin" /></div>
+            ) : tiers.length === 0 ? (
+              <p className="rounded-xl border border-white/10 py-8 text-center text-xs text-foreground/45">{isEn ? 'No price tiers for this product.' : 'Aucun palier pour ce produit.'}</p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-left text-xs">
+                  <thead><tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-foreground/40">
+                    <th className="px-3 py-3">{isEn ? 'Minimum quantity' : 'Quantité minimale'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Unit price' : 'Prix unitaire'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Margin floor' : 'Marge minimale'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Status' : 'Statut'}</th>
+                    <th className="px-3 py-3 text-right">{isEn ? 'Actions' : 'Actions'}</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-white/5">
+                    {[...tiers].sort((a, b) => a.quantite_min - b.quantite_min).map(tier => (
+                      <tr key={tier.id}>
+                        <td className="px-3 py-3">{tier.quantite_min}</td>
+                        <td className="px-3 py-3">{formatPrice(tier.prix_unitaire)}</td>
+                        <td className="px-3 py-3">{tier.marge_minimale_pct}%</td>
+                        <td className="px-3 py-3"><span className={tier.actif ? 'text-emerald-400' : 'text-foreground/35'}>{tier.actif ? (isEn ? 'Active' : 'Actif') : (isEn ? 'Inactive' : 'Inactif')}</span></td>
+                        <td className="px-3 py-3"><div className="flex justify-end gap-1">
+                          <button type="button" onClick={() => openEditTier(tier)} aria-label={isEn ? 'Edit tier' : 'Modifier le palier'} className="rounded-md p-2 text-foreground/45 hover:text-gold"><Edit2 size={13} /></button>
+                          <button type="button" onClick={() => void deleteTier(tier)} aria-label={isEn ? 'Delete tier' : 'Supprimer le palier'} className="rounded-md p-2 text-foreground/45 hover:text-red-400"><Trash2 size={13} /></button>
+                        </div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <SlideOver
+        isOpen={isFormatModalOpen}
+        onClose={closeFormatModal}
+        title={editingFormat ? (isEn ? 'Edit bulk format' : 'Modifier le format en vrac') : (isEn ? 'New bulk format' : 'Nouveau format en vrac')}
+        size="md"
+        footer={<div className="flex gap-3">
+          <button type="button" onClick={closeFormatModal} disabled={isSavingFormat} className="flex-1 rounded-lg border border-white/10 px-4 py-2 text-xs text-foreground/60 disabled:opacity-50">{isEn ? 'Cancel' : 'Annuler'}</button>
+          <button type="button" onClick={() => void saveFormat()} disabled={isSavingFormat} className="flex-1 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-black disabled:opacity-50">{isSavingFormat ? (isEn ? 'Saving…' : 'Enregistrement…') : (isEn ? 'Save format' : 'Enregistrer le format')}</button>
+        </div>}
+      >
+        <div className="space-y-3">
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Essence' : 'Essence'}</span>
+            <select value={formatForm.essence} onChange={event => setFormatForm(previous => ({ ...previous, essence: event.target.value }))} className={inputClass}>
+              <option value="">{isEn ? 'Select an essence' : 'Choisir une essence'}</option>
+              {essences.map(essence => <option key={essence.id} value={essence.id}>{essence.marque} — {essence.nom}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Format name (optional)' : 'Nom du format (facultatif)'}</span><input value={formatForm.nom} onChange={event => setFormatForm(previous => ({ ...previous, nom: event.target.value }))} className={inputClass} placeholder={isEn ? '5 L canister' : 'Bidon 5 L'} /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Volume (ml)' : 'Volume (ml)'}</span><input type="number" min={1} value={formatForm.volume_ml} onChange={event => setFormatForm(previous => ({ ...previous, volume_ml: event.target.value }))} className={inputClass} /></label>
+            <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Unit price (FCFA)' : 'Prix unitaire (FCFA)'}</span><input type="number" min={0} step="0.01" value={formatForm.prix_unitaire} onChange={event => setFormatForm(previous => ({ ...previous, prix_unitaire: event.target.value }))} className={inputClass} /></label>
+          </div>
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Minimum margin (%)' : 'Marge minimale (%)'}</span><input type="number" min={0} step="0.01" value={formatForm.marge_minimale_pct} onChange={event => setFormatForm(previous => ({ ...previous, marge_minimale_pct: event.target.value }))} className={inputClass} /></label>
+          <label className="flex items-center gap-2 text-xs text-foreground/65"><input type="checkbox" checked={formatForm.actif} onChange={event => setFormatForm(previous => ({ ...previous, actif: event.target.checked }))} className="accent-gold" />{isEn ? 'Active and visible in the wholesale shop' : 'Actif et visible dans la boutique de gros'}</label>
+          {formatError && <p className="text-xs text-red-400" role="alert">{formatError}</p>}
+        </div>
+      </SlideOver>
+
+      <SlideOver
+        isOpen={isTierModalOpen}
+        onClose={closeTierModal}
+        title={editingTier ? (isEn ? 'Edit price tier' : 'Modifier le palier') : (isEn ? 'New price tier' : 'Nouveau palier')}
+        description={selectedProduct?.label}
+        size="md"
+        footer={<div className="flex gap-3">
+          <button type="button" onClick={closeTierModal} disabled={isSavingTier} className="flex-1 rounded-lg border border-white/10 px-4 py-2 text-xs text-foreground/60 disabled:opacity-50">{isEn ? 'Cancel' : 'Annuler'}</button>
+          <button type="button" onClick={() => void saveTier()} disabled={isSavingTier} className="flex-1 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-black disabled:opacity-50">{isSavingTier ? (isEn ? 'Saving…' : 'Enregistrement…') : (isEn ? 'Save tier' : 'Enregistrer le palier')}</button>
+        </div>}
+      >
+        <div className="space-y-3">
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Minimum quantity' : 'Quantité minimale'}</span><input type="number" min={1} value={tierForm.quantite_min} onChange={event => setTierForm(previous => ({ ...previous, quantite_min: event.target.value }))} className={inputClass} /></label>
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Unit price (FCFA)' : 'Prix unitaire (FCFA)'}</span><input type="number" min={0} step="0.01" value={tierForm.prix_unitaire} onChange={event => setTierForm(previous => ({ ...previous, prix_unitaire: event.target.value }))} className={inputClass} /></label>
+          <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Minimum margin (%)' : 'Marge minimale (%)'}</span><input type="number" min={0} step="0.01" value={tierForm.marge_minimale_pct} onChange={event => setTierForm(previous => ({ ...previous, marge_minimale_pct: event.target.value }))} className={inputClass} /></label>
+          <label className="flex items-center gap-2 text-xs text-foreground/65"><input type="checkbox" checked={tierForm.actif} onChange={event => setTierForm(previous => ({ ...previous, actif: event.target.checked }))} className="accent-gold" />{isEn ? 'Active' : 'Actif'}</label>
+          {tierError && <p className="text-xs text-red-400" role="alert">{tierError}</p>}
+        </div>
+      </SlideOver>
+    </div>
+  );
+}

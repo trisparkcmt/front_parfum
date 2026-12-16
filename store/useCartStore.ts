@@ -133,7 +133,7 @@ function normalizeCartData(cartData: any): CartData {
     ...line,
     type: line.type ?? line.type_ligne ?? line.ligne_type ?? fallbackType,
     id: line.id ?? line.ligne_id ?? 0,
-    nom: line.nom || line.nom_snapshot || line.produit_details?.nom || line.parfum_details?.nom || line.accessoire_details?.nom || line.diffuseur_details?.nom || 'Produit',
+    nom: line.nom || line.nom_snapshot || line.produit_details?.nom || line.parfum_details?.nom || line.accessoire_details?.nom || line.diffuseur_details?.nom || line.format_gros_essence_details?.nom || line.format_gros_essence_details?.essence_nom || 'Produit',
     image: extractLineImage(line),
     quantite: Number(line.quantite ?? 1),
     prix_unitaire_snapshot: Number(line.prix_unitaire_snapshot ?? line.prix_snapshot ?? line.prix_calcule ?? 0),
@@ -145,6 +145,9 @@ function normalizeCartData(cartData: any): CartData {
     categorie: line.categorie ?? line.detail_produit?.categorie ?? undefined,
     prix_par_ml: line.prix_par_ml ?? line.detail_produit?.prix_par_ml ?? undefined,
     detail_produit: line.detail_produit ?? undefined,
+    vente_gros: Boolean(line.vente_gros),
+    volume_ml: Number(line.volume_ml ?? line.format_gros_essence_details?.volume_ml ?? 0) || undefined,
+    format_gros_essence: line.format_gros_essence ?? undefined,
   });
 
   const diffuseurLines = [
@@ -160,13 +163,14 @@ function normalizeCartData(cartData: any): CartData {
     lignes_produit_fini_essence: (cartData.lignes_produit_fini_essence || []).map((line: any) => normalizeLine(line, 'produit-fini-essence')),
     lignes_parfums_perso: (cartData.lignes_parfums_perso || []).map((line: any) => normalizeLine(line, 'parfum-personnalise')),
     lignes_essence_personnalisee: (cartData.lignes_essence_personnalisee || []).map((line: any) => normalizeLine(line, 'essence-personnalisee')),
+    lignes_formats_gros_essence: (cartData.lignes_formats_gros_essence || []).map((line: any) => normalizeLine(line, 'format-gros-essence')),
     lignes_diffuseurs: diffuseurLines.map((line: any) => normalizeLine(line, 'diffuseur-parfum')),
   };
 }
 
 export interface CartLine {
   id: number;
-  type: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee';
+  type: 'parfum' | 'accessoire' | 'diffuseur-parfum' | 'produit-fini-essence' | 'parfum-personnalise' | 'essence-personnalisee' | 'format-gros-essence';
   nom: string;
   image?: string;
   quantite: number;
@@ -178,6 +182,9 @@ export interface CartLine {
   produit_fini_essence?: number;
   parfum_personnalise?: number;
   essence_personnalisee?: number;
+  format_gros_essence?: number;
+  vente_gros?: boolean;
+  volume_ml?: number;
   // Produit-fini snapshot fields
   essence_nom?: string;
   essence_marque?: string;
@@ -202,6 +209,13 @@ export interface CartData {
   lignes_produit_fini_essence: CartLine[];
   lignes_parfums_perso: CartLine[];
   lignes_essence_personnalisee: CartLine[];
+  lignes_formats_gros_essence?: CartLine[];
+  configuration_vente_gros?: {
+    autoriser_panier_mixte: boolean;
+    minimum_parfums: number;
+    minimum_huiles: number;
+    minimum_essences_ml: number;
+  };
   lignes_diffuseurs?: CartLine[];
   lignes_diffuseur_parfum?: CartLine[];
   lignes_diffuseurs_parfum?: CartLine[];
@@ -219,15 +233,16 @@ interface CartState {
   syncCart: (panierIdOptional?: number) => Promise<void>;
 
   // Product additions
-  addPerfume: (parfumId: number, quantite?: number) => Promise<void>;
+  addPerfume: (parfumId: number, quantite?: number, options?: { vente_gros?: boolean }) => Promise<void>;
   addAccessory: (accessoireId: number, quantite?: number) => Promise<void>;
   addDiffuseur: (diffuseurId: number, quantite?: number) => Promise<void>;
   addFinishedEssence: (
     produitId: number,
     quantite?: number,
     fallbackImage?: string,
-    options?: { silent?: boolean }
+    options?: { silent?: boolean; vente_gros?: boolean }
   ) => Promise<void>;
+  addWholesaleEssenceFormat: (formatId: number, quantite: number) => Promise<void>;
   addCustomPerfume: (parfumPersoId: number, quantite?: number, noteClient?: string, options?: { silent?: boolean }) => Promise<void>;
   addCustomEssence: (essencePersoId: number, quantite?: number) => Promise<void>;
   addDirectComposition: (data: {
@@ -301,7 +316,7 @@ export const useCartStore = create<CartState>()(
         }
       },
 
-      addPerfume: async (parfumId, quantite = 1) => {
+      addPerfume: async (parfumId, quantite = 1, options) => {
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -310,6 +325,7 @@ export const useCartStore = create<CartState>()(
             parfum_id: parfumId,
             quantite,
             panier_id: state.panierId || undefined,
+            vente_gros: options?.vente_gros,
           });
           const normalizedCart = normalizeCartData(cartData);
           set({
@@ -387,6 +403,7 @@ export const useCartStore = create<CartState>()(
             produit_fini_essence_id: produitId,
             quantite,
             panier_id: state.panierId || undefined,
+            vente_gros: options?.vente_gros,
           });
           const normalizedCart = normalizeCartData(cartData);
           set({
@@ -400,6 +417,30 @@ export const useCartStore = create<CartState>()(
         } catch (error: any) {
           const errorMsg =
             error.response?.data?.detail || 'Erreur lors de l\'ajout de l\'essence';
+          set({ error: errorMsg, isLoading: false });
+          addToast(getAddErrorToast(error), 'error');
+        }
+      },
+
+      addWholesaleEssenceFormat: async (formatId, quantite) => {
+        set({ isLoading: true, error: null });
+        const addToast = useToastStore.getState().addToast;
+        const state = get();
+        try {
+          const cartData = await cartService.addWholesaleEssenceFormat({
+            format_gros_id: formatId,
+            quantite,
+            panier_id: state.panierId || undefined,
+          });
+          const normalizedCart = normalizeCartData(cartData);
+          set({
+            panierId: normalizedCart.id,
+            cart: normalizedCart,
+            isLoading: false,
+          });
+          addToast(getLocalizedToast('Added', 'Ajouté'), 'success');
+        } catch (error: any) {
+          const errorMsg = extractApiError(error, 'Erreur lors de l’ajout du format en gros');
           set({ error: errorMsg, isLoading: false });
           addToast(getAddErrorToast(error), 'error');
         }
@@ -662,6 +703,7 @@ export const useCartStore = create<CartState>()(
           ...cart.lignes_accessoires,
           ...(cart.lignes_diffuseurs || []),
           ...cart.lignes_produit_fini_essence,
+          ...(cart.lignes_formats_gros_essence || []),
           ...cart.lignes_parfums_perso,
           ...cart.lignes_essence_personnalisee,
         ];

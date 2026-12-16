@@ -367,6 +367,9 @@ export interface BackendOrderLine {
   produit_fini_essence?: number;
   parfum_personnalise?: number;
   essence_personnalisee?: number;
+  format_gros_essence?: number;
+  vente_gros?: boolean;
+  volume_ml?: number;
   boutique_id?: number | null;
   boutique_nom?: string | null;
   boutique_details?: BoutiqueSupplierDetails | null;
@@ -459,6 +462,7 @@ export interface BackendOrder {
   lignes_produit_fini_essence: BackendOrderLine[];
   lignes_parfums_perso: BackendOrderLine[];
   lignes_essence_personnalisee: BackendOrderLine[];
+  lignes_formats_gros_essence?: BackendOrderLine[];
   lignes_diffuseurs: BackendOrderLine[];
   facture?: {
     numero_facture: string;
@@ -1151,6 +1155,7 @@ export interface StatistiquesBeneficesFiltres {
   statut_paiement?: string;
   date_debut?: string | null;
   date_fin?: string | null;
+  type_vente?: 'toutes' | 'gros';
 }
 
 export interface TotauxBoutiqueGlobaleMaison {
@@ -1198,6 +1203,9 @@ export interface StatistiquesBeneficesParCategorie {
   accessoires?: CategorieVenteDetail;
   laboratoire?: CategorieLaboratoireDetail;
   diffuseurs?: CategorieVenteBase;
+  parfums_gros?: { nb_lignes: number; quantite: number; chiffre_affaires: string; cout_total: string; benefice: string };
+  huiles_gros?: { nb_lignes: number; quantite: number; chiffre_affaires: string; cout_total: string; benefice: string };
+  essences_gros?: { nb_lignes: number; quantite: number; chiffre_affaires: string; cout_total: string; benefice: string };
   // Legacy / alternative properties
   essences?: any;
   parfums_personnalises?: any;

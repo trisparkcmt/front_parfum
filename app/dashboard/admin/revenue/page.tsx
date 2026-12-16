@@ -66,6 +66,7 @@ export default function RevenuePage() {
     date_fin?: string;
     statut?: string;
     statut_paiement?: string;
+    type_vente?: 'toutes' | 'gros';
   }) => {
     try {
       setStatsLoading(true);
