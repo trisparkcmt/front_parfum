@@ -27,7 +27,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { cartService } from '@/services/apiService';
+import { cartService, shopService } from '@/services/apiService';
 import { useToastStore } from './useToastStore';
 import { getLocalizedToast } from '@/lib/toastMessages';
 
@@ -291,7 +291,70 @@ interface CartState {
 
 export const useCartStore = create<CartState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      const ensureSaleTypeCanBeAdded = async (addingWholesale: boolean): Promise<boolean> => {
+        set({ error: null });
+        let cart = get().cart;
+        const panierId = get().panierId;
+        const addToast = useToastStore.getState().addToast;
+
+        if (!cart && panierId) {
+          try {
+            cart = normalizeCartData(await cartService.getCart(panierId));
+            set({ cart, panierId: cart.id });
+          } catch (error) {
+            const message = extractApiError(error, getLocalizedToast('Unable to check your cart.', 'Impossible de vérifier le panier.'));
+            set({ error: message });
+            addToast(message, 'error');
+            return false;
+          }
+        }
+        if (!cart) return true;
+
+        const lines = [
+          ...(cart.lignes_parfums || []),
+          ...(cart.lignes_accessoires || []),
+          ...(cart.lignes_diffuseurs || []),
+          ...(cart.lignes_produit_fini_essence || []),
+          ...(cart.lignes_formats_gros_essence || []),
+          ...(cart.lignes_parfums_perso || []),
+          ...(cart.lignes_essence_personnalisee || []),
+        ];
+        const hasWholesaleLines = lines.some(line => line.vente_gros || line.type === 'format-gros-essence');
+        const hasRegularLines = lines.some(line => !line.vente_gros && line.type !== 'format-gros-essence');
+        const hasOppositeSaleType = addingWholesale ? hasRegularLines : hasWholesaleLines;
+        if (!hasOppositeSaleType) return true;
+
+        let mixedCartAllowed = cart.configuration_vente_gros?.autoriser_panier_mixte;
+        if (mixedCartAllowed === undefined) {
+          try {
+            const configuration = await shopService.getWholesaleConfiguration();
+            mixedCartAllowed = configuration.autoriser_panier_mixte;
+          } catch (error) {
+            const message = extractApiError(error, getLocalizedToast('Unable to check wholesale cart rules.', 'Impossible de vérifier les règles du panier de gros.'));
+            set({ error: message });
+            addToast(message, 'error');
+            return false;
+          }
+        }
+        if (mixedCartAllowed) return true;
+
+        const confirmation = addingWholesale
+          ? getLocalizedToast(
+              'Your cart contains regular items. Empty it and add this wholesale item?',
+              'Votre panier contient des achats classiques. Voulez-vous le vider et ajouter cet article de gros ?'
+            )
+          : getLocalizedToast(
+              'Your cart contains wholesale items. Empty it and add this regular item?',
+              'Votre panier contient des achats de gros. Voulez-vous le vider et ajouter cet article classique ?'
+            );
+        if (typeof window === 'undefined' || !window.confirm(confirmation)) return false;
+
+        await get().emptyCart();
+        return get().error === null && get().getAllLines().length === 0;
+      };
+
+      return {
       panierId: null,
       cart: null,
       isLoading: false,
@@ -317,6 +380,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addPerfume: async (parfumId, quantite = 1, options) => {
+        if (!(await ensureSaleTypeCanBeAdded(Boolean(options?.vente_gros)))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -343,6 +407,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addAccessory: async (accessoireId, quantite = 1) => {
+        if (!(await ensureSaleTypeCanBeAdded(false))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -368,6 +433,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addDiffuseur: async (diffuseurId, quantite = 1) => {
+        if (!(await ensureSaleTypeCanBeAdded(false))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -392,6 +458,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addFinishedEssence: async (produitId, quantite = 1, fallbackImage, options) => {
+        if (!(await ensureSaleTypeCanBeAdded(Boolean(options?.vente_gros)))) return;
         if (fallbackImage) {
           finishedEssenceImageFallbacks.set(Number(produitId), fallbackImage);
         }
@@ -423,6 +490,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addWholesaleEssenceFormat: async (formatId, quantite) => {
+        if (!(await ensureSaleTypeCanBeAdded(true))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -447,6 +515,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addCustomPerfume: async (parfumPersoId, quantite = 1, noteClient, options) => {
+        if (!(await ensureSaleTypeCanBeAdded(false))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -474,6 +543,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addDirectComposition: async (data, options) => {
+        if (!(await ensureSaleTypeCanBeAdded(false))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -500,6 +570,7 @@ export const useCartStore = create<CartState>()(
       },
 
       addCustomEssence: async (essencePersoId, quantite = 1) => {
+        if (!(await ensureSaleTypeCanBeAdded(false))) return;
         set({ isLoading: true, error: null });
         const addToast = useToastStore.getState().addToast;
         const state = get();
@@ -671,7 +742,8 @@ export const useCartStore = create<CartState>()(
           cart.lignes_essence_personnalisee.reduce(
             (sum, line) => sum + line.quantite,
             0
-          )
+          ) +
+          (cart.lignes_formats_gros_essence || []).reduce((sum, line) => sum + line.quantite, 0)
         );
       },
 
@@ -790,7 +862,8 @@ export const useCartStore = create<CartState>()(
         // Assume compositions are custom perfumes (parfum-personnalise)
         return get().addCustomPerfume(composition.id, 1);
       },
-    }),
+    };
+    },
     {
       name: 'ae-cart',
       partialize: (state) => ({

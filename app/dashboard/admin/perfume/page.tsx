@@ -343,6 +343,8 @@ export default function PerfumeAdminPage() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [wholesaleTierLoading, setWholesaleTierLoading] = useState(false);
+  const [wholesaleTierError, setWholesaleTierError] = useState('');
 
   const [form, setForm] = useState({
     marque: 'Accessoire Exclusif',
@@ -355,6 +357,8 @@ export default function PerfumeAdminPage() {
     contenance_ml: '',
     prix_unitaire: '',
     prix_achat: '',
+    wholesale_prix_unitaire: '',
+    wholesale_quantite_min: '',
     prix_promotionnel: '',
     taux_reduction: '',
     date_debut: '',
@@ -372,6 +376,35 @@ export default function PerfumeAdminPage() {
     actif: true,
     message_promotion: '',
   });
+
+  useEffect(() => {
+    const productId = Number(editingPerfume?.id);
+    if (!showModal || !productId) return;
+
+    let active = true;
+    shopService.getWholesalePriceTiers({ type_produit: 'parfum', produit_id: productId })
+      .then(tiers => {
+        if (!active) return;
+        const minimumTier = [...tiers].sort((a, b) => a.quantite_min - b.quantite_min)[0];
+        setForm(previous => ({
+          ...previous,
+          wholesale_prix_unitaire: minimumTier?.prix_unitaire ?? '',
+          wholesale_quantite_min: minimumTier ? String(minimumTier.quantite_min) : '',
+        }));
+      })
+      .catch(() => {
+        if (active) {
+          setWholesaleTierError(isEn ? 'Wholesale settings could not be loaded.' : 'Les paramètres de gros n’ont pas pu être chargés.');
+        }
+      })
+      .finally(() => {
+        if (active) setWholesaleTierLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [editingPerfume?.id, isEn, showModal]);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imageResetKey, setImageResetKey] = useState(0);
@@ -592,6 +625,8 @@ export default function PerfumeAdminPage() {
 
   const handleOpenAdd = () => {
     setEditingPerfume(null);
+    setWholesaleTierLoading(false);
+    setWholesaleTierError('');
     setForm({
       marque: '',
       nom: '',
@@ -603,6 +638,8 @@ export default function PerfumeAdminPage() {
       contenance_ml: '',
       prix_unitaire: '',
       prix_achat: '',
+      wholesale_prix_unitaire: '',
+      wholesale_quantite_min: '',
       prix_promotionnel: '',
       taux_reduction: '',
       date_debut: '',
@@ -632,12 +669,16 @@ export default function PerfumeAdminPage() {
     setImageResetKey(prev => prev + 1);
     setTagValues({});
     setFormErrors({});
+    setFormError(null);
+    setWholesaleTierError('');
     setShowModal(true);
   };
 
   const handleOpenEdit = (perf: PerfumeRecord) => {
     if (!permissions.canUpdate) return;
     setEditingPerfume(perf);
+    setWholesaleTierLoading(true);
+    setWholesaleTierError('');
     setForm({
       marque: perf.marque || 'Accessoire Exclusif',
       nom: perf.nom || perf.name || '',
@@ -649,6 +690,8 @@ export default function PerfumeAdminPage() {
       contenance_ml: String(perf.contenance_ml || ''),
       prix_unitaire: String(perf.prix_unitaire || ''),
       prix_achat: perf.prix_achat ? String(perf.prix_achat) : '',
+      wholesale_prix_unitaire: '',
+      wholesale_quantite_min: '',
       prix_promotionnel: perf.prix_promotionnel ? String(perf.prix_promotionnel) : '',
       taux_reduction: perf.taux_reduction ? String(perf.taux_reduction) : '',
       date_debut: toDatetimeLocalValue(typeof perf.date_debut === 'string' ? perf.date_debut : null),
@@ -690,13 +733,47 @@ export default function PerfumeAdminPage() {
     });
     setTagValues(nextTagValues);
     setFormErrors({});
+    setFormError(null);
+    setWholesaleTierError('');
     setShowModal(true);
+  };
+
+  const hasWholesaleTierInput = Boolean(form.wholesale_prix_unitaire.trim() || form.wholesale_quantite_min.trim());
+
+  const saveWholesaleTier = async (productId: number) => {
+    const data = {
+      quantite_min: Number(form.wholesale_quantite_min),
+      prix_unitaire: form.wholesale_prix_unitaire.trim(),
+      actif: true,
+    };
+    const tiers = await shopService.getWholesalePriceTiers({ type_produit: 'parfum', produit_id: productId });
+    const minimumTier = [...tiers].sort((a, b) => a.quantite_min - b.quantite_min)[0];
+    if (minimumTier) {
+      await shopService.updateWholesalePriceTier(minimumTier.id, data);
+    } else {
+      await shopService.createWholesalePriceTier({
+        type_produit: 'parfum',
+        produit_id: productId,
+        ...data,
+        marge_minimale_pct: '20.00',
+      });
+    }
   };
 
   const handleSave = async () => {
     if (!permissions.canCreate && !permissions.canUpdate) return;
     if (!validateForm()) {
       addToast(t('toast_required'), 'error');
+      return;
+    }
+    const wholesalePrice = form.wholesale_prix_unitaire.trim();
+    const wholesaleMinimum = Number(form.wholesale_quantite_min);
+    if ((wholesalePrice && !form.wholesale_quantite_min.trim()) || (!wholesalePrice && form.wholesale_quantite_min.trim())) {
+      setFormError(isEn ? 'Enter both the wholesale price and minimum quantity.' : 'Saisissez le prix de gros et la quantité minimale.');
+      return;
+    }
+    if (wholesalePrice && (!Number.isFinite(Number(wholesalePrice)) || Number(wholesalePrice) <= 0 || !Number.isInteger(wholesaleMinimum) || wholesaleMinimum < 1)) {
+      setFormError(isEn ? 'Wholesale price and minimum quantity must be greater than zero.' : 'Le prix de gros et la quantité minimale doivent être supérieurs à zéro.');
       return;
     }
 
@@ -706,7 +783,7 @@ export default function PerfumeAdminPage() {
 
     const formData = new FormData();
     Object.entries(form).forEach(([key, val]) => {
-      if (key === 'date_debut' || key === 'date_fin') return;
+      if (key === 'date_debut' || key === 'date_fin' || key.startsWith('wholesale_')) return;
       if (val !== undefined && val !== null && (val !== '' || typeof val === 'boolean')) {
         formData.append(key, String(val));
       } else if (editingPerfume && val === '') {
@@ -737,6 +814,9 @@ export default function PerfumeAdminPage() {
       if (editingPerfume) {
         const slugOrId = editingPerfume.slug || editingPerfume.id;
         await adminService.patchFormData(`shop/parfums/${slugOrId}/`, formData);
+        if (hasWholesaleTierInput) {
+          await saveWholesaleTier(Number(editingPerfume.id));
+        }
         setPerfumes(prev => prev.map(p =>
           (p.slug || String(p.id)) === (editingPerfume.slug || String(editingPerfume.id))
             ? { ...p, ...Object.fromEntries(Array.from(formData.entries()).filter(([k]) => !k.startsWith('image'))) }
@@ -746,7 +826,35 @@ export default function PerfumeAdminPage() {
         setShowModal(false);
         await fetchPerfumes(currentPage, true);
       } else {
-        await adminService.postFormData('shop/parfums/', formData);
+        const createdResponse = await adminService.postFormData('shop/parfums/', formData);
+        if (hasWholesaleTierInput) {
+          const createdRecord = createdResponse?.resultat ?? createdResponse?.result ?? createdResponse?.parfum ?? createdResponse;
+          const createdId = Number(createdRecord?.id);
+          if (!Number.isInteger(createdId) || createdId < 1) {
+            setShowModal(false);
+            await fetchPerfumes(1, true);
+            addToast(
+              isEn
+                ? 'Perfume created, but its wholesale price could not be linked. Configure it from Wholesale sales.'
+                : 'Parfum créé, mais son prix de gros n’a pas pu être associé. Configurez-le depuis Ventes en gros.',
+              'error'
+            );
+            return;
+          }
+          try {
+            await saveWholesaleTier(createdId);
+          } catch {
+            setShowModal(false);
+            await fetchPerfumes(1, true);
+            addToast(
+              isEn
+                ? 'Perfume created, but its wholesale price could not be saved. Configure it from Wholesale sales.'
+                : 'Parfum créé, mais son prix de gros n’a pas pu être enregistré. Configurez-le depuis Ventes en gros.',
+              'error'
+            );
+            return;
+          }
+        }
         addToast(t('toast_create_ok'), 'success');
         setShowModal(false);
         handleOpenAdd(); // reset form for next entry
@@ -1595,6 +1703,46 @@ export default function PerfumeAdminPage() {
                     </div>
                   )}
 
+                  {isAdmin && (
+                    <div className="space-y-3 rounded-lg border border-gold/20 bg-gold/5 p-3">
+                      <div>
+                        <p className="text-xs font-semibold text-gold">{isEn ? 'Wholesale price' : 'Prix de gros'}</p>
+                        <p className="mt-1 text-[10px] text-foreground/45">
+                          {isEn ? 'Sets or updates the lowest quantity tier for this perfume.' : 'Définit ou modifie le palier de quantité minimal de ce parfum.'}
+                        </p>
+                      </div>
+                      {wholesaleTierLoading ? (
+                        <div className="flex items-center gap-2 text-xs text-foreground/45" role="status">
+                          <Loader2 size={13} className="animate-spin" />
+                          {isEn ? 'Loading existing wholesale settings…' : 'Chargement des paramètres de gros…'}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-3">
+                          <Field label={isEn ? 'Minimum quantity' : 'Quantité minimale'}>
+                            <input
+                              type="number"
+                              min="1"
+                              value={form.wholesale_quantite_min}
+                              onChange={event => updateForm('wholesale_quantite_min', event.target.value)}
+                              className={inputCls}
+                            />
+                          </Field>
+                          <Field label={isEn ? 'Wholesale unit price (FCFA)' : 'Prix unitaire de gros (FCFA)'}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={form.wholesale_prix_unitaire}
+                              onChange={event => updateForm('wholesale_prix_unitaire', event.target.value)}
+                              className={inputCls}
+                            />
+                          </Field>
+                        </div>
+                      )}
+                      {wholesaleTierError && <p className="text-xs text-amber-400" role="status">{wholesaleTierError}</p>}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-3">
                     <Field label={t('field_reduction')}>
                       <input
@@ -1737,7 +1885,7 @@ export default function PerfumeAdminPage() {
 
           <div className="flex gap-3 pt-6">
             <button onClick={() => setShowModal(false)} className="flex-1 border border-white/10 rounded-lg py-2.5 text-sm text-foreground/60 hover:bg-white/5 transition-colors">{isEn ? 'Cancel' : 'Annuler'}</button>
-            <button onClick={handleSave} disabled={isSubmitting} className="flex-1 bg-gold text-black rounded-lg py-2.5 text-sm font-bold hover:bg-gold/80 transition-colors disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+            <button onClick={handleSave} disabled={isSubmitting || wholesaleTierLoading} className="flex-1 bg-gold text-black rounded-lg py-2.5 text-sm font-bold hover:bg-gold/80 transition-colors disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2">
               {isSubmitting ? (
                 <>
                   <Loader2 className="animate-spin" size={16} />

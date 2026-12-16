@@ -11,7 +11,15 @@ import { fetchAllCatalogPages } from '@/lib/catalogUtils';
 import { extractApiError } from '@/lib/apiError';
 
 type WholesaleType = WholesalePriceTier['type_produit'];
-type AdminProductOption = { id: number; label: string };
+type AdminProductOption = {
+  id: number;
+  label: string;
+  currentPrice?: number;
+  purchasePrice?: number;
+  stock?: number;
+  volumeMl?: number;
+  essenceId?: number;
+};
 type FormatForm = {
   essence: string;
   nom: string;
@@ -52,7 +60,21 @@ function records(value: unknown): Record<string, unknown>[] {
 
 function toOptions(value: unknown, fallbackName: (record: Record<string, unknown>) => string): AdminProductOption[] {
   return records(value)
-    .map(record => ({ id: Number(record.id), label: fallbackName(record) }))
+    .map(record => {
+      const essence = record.essence_details && typeof record.essence_details === 'object'
+        ? record.essence_details as Record<string, unknown>
+        : record.essence && typeof record.essence === 'object'
+          ? record.essence as Record<string, unknown>
+          : {};
+      return {
+        id: Number(record.id),
+        label: fallbackName(record),
+        currentPrice: readPrice(record.prix_actuel, record.prix_promotionnel, record.prix_unitaire, record.prix),
+        purchasePrice: readPrice(record.prix_achat, record.cout_achat, record.cout_unitaire, essence.prix_achat, essence.cout_achat),
+        stock: readPrice(record.stock_quantite, record.stock_disponible, record.stock_disponible_ml),
+        volumeMl: readPrice(record.volume_ml, record.taille_ml),
+      };
+    })
     .filter(option => Number.isInteger(option.id) && option.id > 0 && option.label);
 }
 
@@ -64,6 +86,15 @@ function unwrapEssenceName(value: unknown): string {
     return String(record.nom ?? '');
   }
   return '';
+}
+
+function readPrice(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') continue;
+    const price = Number(value);
+    if (Number.isFinite(price)) return price;
+  }
+  return undefined;
 }
 
 function formatPrice(value: string | number) {
@@ -100,6 +131,9 @@ export default function WholesaleAdminPage() {
   const [tierForm, setTierForm] = useState<TierForm>(emptyTierForm);
   const [tierError, setTierError] = useState('');
   const [isSavingTier, setIsSavingTier] = useState(false);
+  const [essencePurchaseCostPerMl, setEssencePurchaseCostPerMl] = useState<number | null>(null);
+  const [essencePurchaseCostLoading, setEssencePurchaseCostLoading] = useState(false);
+  const [essencePurchaseCostError, setEssencePurchaseCostError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -124,6 +158,10 @@ export default function WholesaleAdminPage() {
       const formatOptions = allFormats.map(format => ({
         id: format.id,
         label: `${format.nom || format.essence_nom} - ${format.volume_ml} ml`,
+        currentPrice: Number(format.prix_unitaire),
+        stock: Number(format.stock_disponible_ml),
+        volumeMl: format.volume_ml,
+        essenceId: format.essence,
       }));
       setProducts({ parfum: perfumeOptions, huile: oilOptions, format_essence: formatOptions });
       setSelectedProductId(String(perfumeOptions[0]?.id ?? ''));
@@ -167,6 +205,45 @@ export default function WholesaleAdminPage() {
     () => currentProducts.find(product => String(product.id) === selectedProductId),
     [currentProducts, selectedProductId]
   );
+  const selectedFormatEssenceId = isFormatModalOpen
+    ? Number(formatForm.essence)
+    : isTierModalOpen && selectedType === 'format_essence'
+      ? selectedProduct?.essenceId ?? 0
+      : 0;
+  const selectedEssence = essences.find(essence => String(essence.id) === formatForm.essence);
+
+  useEffect(() => {
+    if (!selectedFormatEssenceId) return;
+
+    let active = true;
+    fetchAllCatalogPages<Record<string, unknown>>(page =>
+      labService.getLotsEssence({ essence: selectedFormatEssenceId, actif: true, page })
+    )
+      .then(lots => {
+        if (!active) return;
+        const costedLots = lots.map(lot => ({
+          unitCost: Number(lot.prix_achat_par_ml),
+          stock: Number(lot.stock_ml),
+        })).filter(lot => Number.isFinite(lot.unitCost) && lot.unitCost >= 0 && Number.isFinite(lot.stock) && lot.stock > 0);
+        const totalStock = costedLots.reduce((total, lot) => total + lot.stock, 0);
+        const weightedCost = totalStock > 0
+          ? costedLots.reduce((total, lot) => total + lot.unitCost * lot.stock, 0) / totalStock
+          : null;
+        setEssencePurchaseCostPerMl(weightedCost);
+      })
+      .catch(error => {
+        if (active) {
+          setEssencePurchaseCostError(extractApiError(error, isEn ? 'Purchase cost could not be loaded.' : 'Le coût d’achat n’a pas pu être chargé.'));
+        }
+      })
+      .finally(() => {
+        if (active) setEssencePurchaseCostLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isEn, selectedFormatEssenceId]);
 
   const saveConfiguration = async () => {
     if (!configuration) return;
@@ -193,12 +270,18 @@ export default function WholesaleAdminPage() {
     setEditingFormat(null);
     setFormatForm(emptyFormatForm);
     setFormatError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(false);
   };
 
   const openNewFormat = () => {
     setEditingFormat(null);
     setFormatForm({ ...emptyFormatForm, essence: essences[0] ? String(essences[0].id) : '' });
     setFormatError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(Boolean(essences[0]));
     setIsFormatModalOpen(true);
   };
 
@@ -213,6 +296,9 @@ export default function WholesaleAdminPage() {
       actif: format.actif,
     });
     setFormatError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(true);
     setIsFormatModalOpen(true);
   };
 
@@ -238,7 +324,14 @@ export default function WholesaleAdminPage() {
         setProducts(previous => ({
           ...previous,
           format_essence: previous.format_essence.map(product => product.id === updated.id
-            ? { id: updated.id, label: `${updated.nom || updated.essence_nom} - ${updated.volume_ml} ml` }
+            ? {
+                ...product,
+                label: `${updated.nom || updated.essence_nom} - ${updated.volume_ml} ml`,
+                currentPrice: Number(updated.prix_unitaire),
+                stock: Number(updated.stock_disponible_ml),
+                volumeMl: updated.volume_ml,
+                essenceId: updated.essence,
+              }
             : product),
         }));
       } else {
@@ -249,6 +342,10 @@ export default function WholesaleAdminPage() {
           format_essence: [...previous.format_essence, {
             id: created.id,
             label: `${created.nom || created.essence_nom} - ${created.volume_ml} ml`,
+            currentPrice: Number(created.prix_unitaire),
+            stock: Number(created.stock_disponible_ml),
+            volumeMl: created.volume_ml,
+            essenceId: created.essence,
           }],
         }));
       }
@@ -286,12 +383,24 @@ export default function WholesaleAdminPage() {
     setEditingTier(null);
     setTierForm(emptyTierForm);
     setTierError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(false);
   };
 
   const openNewTier = () => {
+    if (!configuration) return;
     setEditingTier(null);
-    setTierForm(emptyTierForm);
+    const minimumQuantity = selectedType === 'parfum'
+      ? configuration.minimum_parfums
+      : selectedType === 'huile'
+        ? configuration.minimum_huiles
+        : Math.ceil(configuration.minimum_essences_ml / Math.max(1, selectedProduct?.volumeMl ?? 1));
+    setTierForm({ ...emptyTierForm, quantite_min: String(minimumQuantity) });
     setTierError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(Boolean(selectedType === 'format_essence' && selectedProduct?.essenceId));
     setIsTierModalOpen(true);
   };
 
@@ -304,6 +413,9 @@ export default function WholesaleAdminPage() {
       actif: tier.actif,
     });
     setTierError('');
+    setEssencePurchaseCostPerMl(null);
+    setEssencePurchaseCostError('');
+    setEssencePurchaseCostLoading(Boolean(selectedType === 'format_essence' && selectedProduct?.essenceId));
     setIsTierModalOpen(true);
   };
 
@@ -569,11 +681,38 @@ export default function WholesaleAdminPage() {
       >
         <div className="space-y-3">
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Essence' : 'Essence'}</span>
-            <select value={formatForm.essence} onChange={event => setFormatForm(previous => ({ ...previous, essence: event.target.value }))} className={inputClass}>
+            <select value={formatForm.essence} onChange={event => {
+              setFormatForm(previous => ({ ...previous, essence: event.target.value }));
+              setEssencePurchaseCostPerMl(null);
+              setEssencePurchaseCostError('');
+              setEssencePurchaseCostLoading(Boolean(event.target.value));
+            }} className={inputClass}>
               <option value="">{isEn ? 'Select an essence' : 'Choisir une essence'}</option>
               {essences.map(essence => <option key={essence.id} value={essence.id}>{essence.marque} — {essence.nom}</option>)}
             </select>
           </label>
+          {selectedEssence && (
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <p className="text-xs font-semibold text-foreground">{selectedEssence.marque} — {selectedEssence.nom}</p>
+              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                <p className="text-foreground/55">
+                  {isEn ? 'Purchase cost / ml' : 'Coût d’achat / ml'}:{' '}
+                  <span className="font-medium text-foreground">
+                    {essencePurchaseCostLoading
+                      ? (isEn ? 'Loading…' : 'Chargement…')
+                      : essencePurchaseCostPerMl === null
+                        ? (isEn ? 'Not provided' : 'Non renseigné')
+                        : formatPrice(essencePurchaseCostPerMl)}
+                  </span>
+                </p>
+                <p className="text-foreground/55">
+                  {isEn ? 'Current selling price / ml' : 'Prix de vente actuel / ml'}:{' '}
+                  <span className="font-medium text-foreground">{formatPrice(selectedEssence.prix_par_ml)}</span>
+                </p>
+                {essencePurchaseCostError && <p className="text-amber-400 sm:col-span-2">{essencePurchaseCostError}</p>}
+              </div>
+            </div>
+          )}
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Format name (optional)' : 'Nom du format (facultatif)'}</span><input value={formatForm.nom} onChange={event => setFormatForm(previous => ({ ...previous, nom: event.target.value }))} className={inputClass} placeholder={isEn ? '5 L canister' : 'Bidon 5 L'} /></label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Volume (ml)' : 'Volume (ml)'}</span><input type="number" min={1} value={formatForm.volume_ml} onChange={event => setFormatForm(previous => ({ ...previous, volume_ml: event.target.value }))} className={inputClass} /></label>
@@ -597,6 +736,44 @@ export default function WholesaleAdminPage() {
         </div>}
       >
         <div className="space-y-3">
+          {selectedProduct && (
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <p className="text-xs font-semibold text-foreground">{selectedProduct.label}</p>
+              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                <p className="text-foreground/55">
+                  {isEn ? 'Purchase cost' : 'Prix d’achat'}:{' '}
+                  <span className="font-medium text-foreground">
+                    {selectedProduct.purchasePrice !== undefined
+                      ? formatPrice(selectedProduct.purchasePrice)
+                      : selectedProduct.essenceId && essencePurchaseCostPerMl !== null && selectedProduct.volumeMl
+                        ? formatPrice(essencePurchaseCostPerMl * selectedProduct.volumeMl)
+                        : essencePurchaseCostLoading
+                          ? (isEn ? 'Loading…' : 'Chargement…')
+                          : (isEn ? 'Not provided' : 'Non renseigné')}
+                  </span>
+                </p>
+                <p className="text-foreground/55">
+                  {isEn ? 'Current selling price' : 'Prix de vente actuel'}:{' '}
+                  <span className="font-medium text-foreground">
+                    {selectedProduct.currentPrice === undefined
+                      ? (isEn ? 'Not provided' : 'Non renseigné')
+                      : formatPrice(selectedProduct.currentPrice)}
+                  </span>
+                </p>
+                {selectedProduct.stock !== undefined && (
+                  <p className="text-foreground/55">
+                    {isEn ? 'Available stock' : 'Stock disponible'}:{' '}
+                    <span className="font-medium text-foreground">
+                      {selectedProduct.stock.toLocaleString()} {selectedProduct.volumeMl ? 'ml' : ''}
+                    </span>
+                  </p>
+                )}
+                {selectedProduct.essenceId && essencePurchaseCostError && (
+                  <p className="text-amber-400 sm:col-span-2">{essencePurchaseCostError}</p>
+                )}
+              </div>
+            </div>
+          )}
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Minimum quantity' : 'Quantité minimale'}</span><input type="number" min={1} value={tierForm.quantite_min} onChange={event => setTierForm(previous => ({ ...previous, quantite_min: event.target.value }))} className={inputClass} /></label>
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Unit price (FCFA)' : 'Prix unitaire (FCFA)'}</span><input type="number" min={0} step="0.01" value={tierForm.prix_unitaire} onChange={event => setTierForm(previous => ({ ...previous, prix_unitaire: event.target.value }))} className={inputClass} /></label>
           <label className="block space-y-1.5"><span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45">{isEn ? 'Minimum margin (%)' : 'Marge minimale (%)'}</span><input type="number" min={0} step="0.01" value={tierForm.marge_minimale_pct} onChange={event => setTierForm(previous => ({ ...previous, marge_minimale_pct: event.target.value }))} className={inputClass} /></label>

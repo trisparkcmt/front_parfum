@@ -175,6 +175,8 @@ export default function FinishedEssenceAdminPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
+  const [wholesaleTierLoading, setWholesaleTierLoading] = useState(false);
+  const [wholesaleTierError, setWholesaleTierError] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [tagTypes, setTagTypes] = useState<Array<{ id: number; nom: string; slug?: string }>>([]);
@@ -196,12 +198,43 @@ export default function FinishedEssenceAdminPage() {
     taille_ml: '50',
     prix: '',
     prix_promotionnel: '',
+    wholesale_prix_unitaire: '',
+    wholesale_quantite_min: '',
     actif: true,
     marque: '',
     categorie: '',
   });
   const [essenceSearch, setEssenceSearch] = useState('');
   const [showEssenceDropdown, setShowEssenceDropdown] = useState(false);
+
+  useEffect(() => {
+    const productId = Number(editing?.id);
+    if (!showModal || !productId) return;
+
+    let active = true;
+    shopService.getWholesalePriceTiers({ type_produit: 'huile', produit_id: productId })
+      .then(tiers => {
+        if (!active) return;
+        const minimumTier = [...tiers].sort((a, b) => a.quantite_min - b.quantite_min)[0];
+        setForm(previous => ({
+          ...previous,
+          wholesale_prix_unitaire: minimumTier?.prix_unitaire ?? '',
+          wholesale_quantite_min: minimumTier ? String(minimumTier.quantite_min) : '',
+        }));
+      })
+      .catch(() => {
+        if (active) {
+          setWholesaleTierError(isEn ? 'Wholesale settings could not be loaded.' : 'Les paramètres de gros n’ont pas pu être chargés.');
+        }
+      })
+      .finally(() => {
+        if (active) setWholesaleTierLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [editing?.id, isEn, showModal]);
 
   const activeRequestRef = useRef(0);
   const itemOrderByQueryRef = useRef(new Map<string, string[]>());
@@ -330,11 +363,15 @@ export default function FinishedEssenceAdminPage() {
 
   const openAdd = () => {
     setEditing(null);
+    setWholesaleTierLoading(false);
+    setWholesaleTierError('');
     setForm({
       essence: '',
       taille_ml: '',
       prix: '',
       prix_promotionnel: '',
+      wholesale_prix_unitaire: '',
+      wholesale_quantite_min: '',
       actif: true,
       marque: '',
       categorie: '',
@@ -342,11 +379,14 @@ export default function FinishedEssenceAdminPage() {
     setTagValues({});
     setFormError(null);
     setFormErrors({});
+    setWholesaleTierError('');
     setShowModal(true);
   };
 
   const openEdit = (item: any) => {
     setEditing(item);
+    setWholesaleTierLoading(true);
+    setWholesaleTierError('');
     const essenceId = item.essence_details?.id ?? item.essence_id ?? item.essence ?? '';
     const priceValue = item.prix_actuel ?? item.prix ?? item.prix_unitaire ?? '';
     setForm({
@@ -354,6 +394,8 @@ export default function FinishedEssenceAdminPage() {
       taille_ml: String(item.taille_ml ?? ''),
       prix: String(priceValue ?? ''),
       prix_promotionnel: item.prix_promotionnel ? String(item.prix_promotionnel) : '',
+      wholesale_prix_unitaire: '',
+      wholesale_quantite_min: '',
       actif: item.actif !== false,
       marque: item.marque ?? '',
       categorie: item.categorie ?? '',
@@ -366,13 +408,46 @@ export default function FinishedEssenceAdminPage() {
     setTagValues(nextTagValues);
     setFormError(null);
     setFormErrors({});
+    setWholesaleTierError('');
     setShowModal(true);
+  };
+
+  const hasWholesaleTierInput = Boolean(form.wholesale_prix_unitaire.trim() || form.wholesale_quantite_min.trim());
+
+  const saveWholesaleTier = async (productId: number) => {
+    const data = {
+      quantite_min: Number(form.wholesale_quantite_min),
+      prix_unitaire: form.wholesale_prix_unitaire.trim(),
+      actif: true,
+    };
+    const tiers = await shopService.getWholesalePriceTiers({ type_produit: 'huile', produit_id: productId });
+    const minimumTier = [...tiers].sort((a, b) => a.quantite_min - b.quantite_min)[0];
+    if (minimumTier) {
+      await shopService.updateWholesalePriceTier(minimumTier.id, data);
+    } else {
+      await shopService.createWholesalePriceTier({
+        type_produit: 'huile',
+        produit_id: productId,
+        ...data,
+        marge_minimale_pct: '20.00',
+      });
+    }
   };
 
   const handleSave = async () => {
     if (!permissions.canCreate && !permissions.canUpdate) return;
     if (!validateForm()) {
       setFormError('Veuillez corriger les champs obligatoires.');
+      return;
+    }
+    const wholesalePrice = form.wholesale_prix_unitaire.trim();
+    const wholesaleMinimum = Number(form.wholesale_quantite_min);
+    if ((wholesalePrice && !form.wholesale_quantite_min.trim()) || (!wholesalePrice && form.wholesale_quantite_min.trim())) {
+      setFormError(isEn ? 'Enter both the wholesale price and minimum quantity.' : 'Saisissez le prix de gros et la quantité minimale.');
+      return;
+    }
+    if (wholesalePrice && (!Number.isFinite(Number(wholesalePrice)) || Number(wholesalePrice) <= 0 || !Number.isInteger(wholesaleMinimum) || wholesaleMinimum < 1)) {
+      setFormError(isEn ? 'Wholesale price and minimum quantity must be greater than zero.' : 'Le prix de gros et la quantité minimale doivent être supérieurs à zéro.');
       return;
     }
 
@@ -408,6 +483,9 @@ export default function FinishedEssenceAdminPage() {
       setSaving(true);
       if (editing) {
         const updatedData = await shopService.updateFinishedEssence(editing.id, payload);
+        if (hasWholesaleTierInput) {
+          await saveWholesaleTier(Number(editing.id));
+        }
         const updatedItem = updatedData?.resultat ?? updatedData?.result ?? updatedData;
         setItems(prev => prev.map(item =>
           item.id === editing.id ? { ...item, ...updatedItem } : item
@@ -415,7 +493,17 @@ export default function FinishedEssenceAdminPage() {
         setShowModal(false);
         addToast(getLocalizedToast('Finished essence product updated', 'Produit essence mis à jour'), 'success');
       } else {
-        await shopService.createFinishedEssence(payload);
+        const createdResponse = await shopService.createFinishedEssence(payload);
+        if (hasWholesaleTierInput) {
+          const createdRecord = createdResponse?.resultat ?? createdResponse?.result ?? createdResponse?.produit ?? createdResponse;
+          const createdId = Number(createdRecord?.id);
+          if (!Number.isInteger(createdId) || createdId < 1) {
+            throw new Error(isEn
+              ? 'The essence product was saved, but its wholesale price could not be linked. Configure it from Wholesale sales.'
+              : 'Le produit essence a été enregistré, mais son prix de gros n’a pas pu être associé. Configurez-le depuis Ventes en gros.');
+          }
+          await saveWholesaleTier(createdId);
+        }
         setShowModal(false);
         addToast(t('toast_create_ok'), 'success');
         fetchItems(1);
@@ -731,7 +819,7 @@ export default function FinishedEssenceAdminPage() {
             <button onClick={() => setShowModal(false)} disabled={saving} className="flex-1 border border-white/10 rounded-xl py-2.5 text-sm disabled:opacity-50">Annuler</button>
             <button
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || wholesaleTierLoading}
               className="flex-1 bg-gold text-black rounded-xl py-2.5 text-sm font-bold disabled:opacity-50"
             >
               {saving ? 'Enregistrement…' : 'Enregistrer'}
@@ -877,6 +965,50 @@ export default function FinishedEssenceAdminPage() {
               />
               {formErrors.prix_promotionnel && <p className="mt-1 text-xs text-red-500">{formErrors.prix_promotionnel}</p>}
             </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-gold/20 bg-gold/5 p-4">
+            <div>
+              <p className="text-xs font-semibold text-gold">{isEn ? 'Wholesale price' : 'Prix de gros'}</p>
+              <p className="mt-1 text-[10px] text-foreground/45">
+                {isEn ? 'Sets or updates the lowest quantity tier for this bottled oil.' : 'Définit ou modifie le palier de quantité minimal de cette huile conditionnée.'}
+              </p>
+            </div>
+            {wholesaleTierLoading ? (
+              <div className="flex items-center gap-2 text-xs text-foreground/45" role="status">
+                <Loader2 size={13} className="animate-spin" />
+                {isEn ? 'Loading existing wholesale settings…' : 'Chargement des paramètres de gros…'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground/40">
+                    {isEn ? 'Minimum quantity' : 'Quantité minimale'}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={form.wholesale_quantite_min}
+                    onChange={event => updateFormField('wholesale_quantite_min', event.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-foreground outline-none focus:border-gold/50"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground/40">
+                    {isEn ? 'Wholesale unit price (FCFA)' : 'Prix unitaire de gros (FCFA)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.wholesale_prix_unitaire}
+                    onChange={event => updateFormField('wholesale_prix_unitaire', event.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-foreground outline-none focus:border-gold/50"
+                  />
+                </div>
+              </div>
+            )}
+            {wholesaleTierError && <p className="text-xs text-amber-400" role="status">{wholesaleTierError}</p>}
           </div>
 
           {tagTypes.length > 0 && (
