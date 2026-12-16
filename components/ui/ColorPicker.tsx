@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Trash2 } from 'lucide-react';
-import { shopService } from '@/services/apiService';
+import { shopService, type PerfumeColor } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
 
 interface ColorPickerProps {
@@ -21,7 +21,7 @@ export default function ColorPicker({
 }: ColorPickerProps) {
   const { i18n } = useTranslation();
   const isEn = i18n.language?.startsWith('en') ?? false;
-  const [colors, setColors] = useState<{ id: number; couleur_hex: string }[]>([]);
+  const [colors, setColors] = useState<PerfumeColor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const addToast = useToastStore(state => state.addToast);
@@ -30,7 +30,7 @@ export default function ColorPicker({
     let active = true;
     shopService.getPerfumeColors()
       .then(data => {
-        if (active) setColors(data);
+        if (active) setColors(data.filter(color => color.actif));
       })
       .catch(() => {
         if (active) {
@@ -73,19 +73,19 @@ export default function ColorPicker({
           ) : (
             <div className="flex flex-wrap gap-2" role="group" aria-label={label || (isEn ? 'Available colors' : 'Couleurs disponibles')}>
               {colors.map(color => {
-                const isSelected = value.toLowerCase() === color.couleur_hex.toLowerCase();
+                const isSelected = value.toLowerCase() === color.code_hex.toLowerCase();
                 return (
                   <button
                     key={color.id}
                     type="button"
-                    onClick={() => onChange(color.couleur_hex)}
-                    aria-label={color.couleur_hex}
+                    onClick={() => onChange(color.code_hex)}
+                    aria-label={color.nom}
                     aria-pressed={isSelected}
-                    title={color.couleur_hex}
+                    title={`${color.nom} (${color.code_hex})`}
                     className={`h-9 w-9 rounded-full border-2 transition-transform hover:scale-110 ${
                       isSelected ? 'border-gold ring-2 ring-gold/30' : 'border-white/25 hover:border-white/60'
                     }`}
-                    style={{ backgroundColor: color.couleur_hex }}
+                    style={{ backgroundColor: color.code_hex }}
                   />
                 );
               })}

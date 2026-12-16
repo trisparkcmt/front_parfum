@@ -31,7 +31,10 @@ import { fetchAllCatalogPages } from '@/lib/catalogUtils';
 
 export interface PerfumeColor {
   id: number;
-  couleur_hex: string;
+  nom: string;
+  code_hex: string;
+  actif: boolean;
+  date_creation: string;
 }
 
 export interface WholesaleConfiguration {
@@ -793,7 +796,7 @@ export const shopService = {
    * Get the admin-managed colors available for custom perfumes.
    */
   getPerfumeColors: async (): Promise<PerfumeColor[]> => {
-    const response = await api.get('shop/couleurs/');
+    const response = await api.get('lab/couleurs-parfum/');
     const data = response.data;
     const colors = data?.results || data?.resultats || data;
     if (!Array.isArray(colors)) {
@@ -805,9 +808,24 @@ export const shopService = {
   /**
    * Create an admin-managed color for custom perfumes.
    */
-  createPerfumeColor: async (couleur_hex: string): Promise<PerfumeColor> => {
-    const response = await api.post('shop/couleurs/', { couleur_hex });
+  createPerfumeColor: async (data: Pick<PerfumeColor, 'nom' | 'code_hex'>): Promise<PerfumeColor> => {
+    const response = await api.post('lab/couleurs-parfum/', {
+      ...data,
+      actif: true,
+    });
     return response.data;
+  },
+
+  updatePerfumeColor: async (
+    id: number,
+    data: Partial<Pick<PerfumeColor, 'nom' | 'actif'>>
+  ): Promise<PerfumeColor> => {
+    const response = await api.patch(`lab/couleurs-parfum/${id}/`, data);
+    return response.data;
+  },
+
+  deletePerfumeColor: async (id: number): Promise<void> => {
+    await api.delete(`lab/couleurs-parfum/${id}/`);
   },
 
   /**
