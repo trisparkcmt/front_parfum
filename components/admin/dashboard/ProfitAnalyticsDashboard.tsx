@@ -271,13 +271,13 @@ export default function ProfitAnalyticsDashboard({
     }
   }, [initialData]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (saleType: 'toutes' | 'gros' = typeVente) => {
     const params: Record<string, string> = {};
     if (dateDebut) params.date_debut = dateDebut;
     if (dateFin) params.date_fin = dateFin;
     if (statut && statut !== 'tous' && statut !== 'all') params.statut = statut;
     if (statutPaiement) params.statut_paiement = statutPaiement;
-    params.type_vente = typeVente;
+    params.type_vente = saleType;
 
     if (onFetchWithFilters) {
       onFetchWithFilters(params);
@@ -362,7 +362,7 @@ export default function ProfitAnalyticsDashboard({
             </div>
           </div>
           <button
-            onClick={fetchData}
+            onClick={() => void fetchData()}
             disabled={loading}
             className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-foreground/75 hover:text-foreground transition-all self-start sm:self-auto flex items-center gap-2 text-xs font-semibold cursor-pointer active:scale-95"
           >
@@ -439,7 +439,11 @@ export default function ProfitAnalyticsDashboard({
             </label>
             <select
               value={typeVente}
-              onChange={event => setTypeVente(event.target.value as 'toutes' | 'gros')}
+              onChange={event => {
+                const saleType = event.target.value === 'gros' ? 'gros' : 'toutes';
+                setTypeVente(saleType);
+                void fetchData(saleType);
+              }}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-foreground outline-none focus:border-gold cursor-pointer"
             >
               <option value="toutes" className="bg-neutral-900 text-white">{tp('sale_all')}</option>

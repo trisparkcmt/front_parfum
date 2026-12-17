@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Search, ShoppingBag, Loader2, RefreshCw } from 'lucide-react';
+import { Search, ShoppingBag, Loader2, RefreshCw, Filter, RotateCcw, X } from 'lucide-react';
 import { ProductCard } from '@/components/ui/ProductCard';
 import { ProductGridSkeleton } from '@/components/ui/Skeletons';
 import { formatPrice } from '@/lib/utils';
@@ -25,6 +25,8 @@ interface WholesaleProduct {
   volumeMl?: number;
   brand?: string;
   categoryId?: number;
+  gender?: string;
+  intensity?: string;
 }
 
 interface CategoryOption {
@@ -52,6 +54,7 @@ function toPerfume(record: Record<string, unknown>): WholesaleProduct | null {
   const id = readNumber(record.id);
   if (!id) return null;
   const category = asRecord(record.categorie);
+  const categoryDetails = asRecord(record.categorie_details ?? record.categorie_parfum);
   return {
     id,
     type: 'parfum',
@@ -60,7 +63,9 @@ function toPerfume(record: Record<string, unknown>): WholesaleProduct | null {
     price: Number(record.prix_unitaire ?? record.prix ?? 0),
     stock: readNumber(record.stock_quantite ?? record.stock_disponible),
     brand: typeof record.marque === 'string' ? record.marque : undefined,
-    categoryId: readNumber(category.id ?? record.categorie_id),
+    categoryId: readNumber(category.id ?? categoryDetails.id ?? record.categorie_id ?? record.category_id ?? record.categorie),
+    gender: String(record.genre_cible ?? record.genre ?? ''),
+    intensity: String(record.intensite ?? ''),
   };
 }
 
@@ -105,7 +110,12 @@ function WholesaleProductCard({
   product: WholesaleProduct;
   isEn: boolean;
 }) {
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState('');
+  const parsedQuantity = Number(quantity);
+  const hasValidQuantity = quantity.trim() !== ''
+    && Number.isInteger(parsedQuantity)
+    && parsedQuantity >= 1
+    && (product.stock === undefined || parsedQuantity <= product.stock);
   const [calculation, setCalculation] = useState<WholesalePriceCalculation | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
@@ -121,7 +131,7 @@ function WholesaleProductCard({
       const result = await shopService.calculateWholesalePrice({
         type_produit: product.type,
         produit_id: product.id,
-        quantite: quantity,
+        quantite: parsedQuantity,
       });
       setCalculation(result);
     } catch (error) {
@@ -132,15 +142,16 @@ function WholesaleProductCard({
   };
 
   const addToCart = async () => {
+    if (!hasValidQuantity) return;
     setIsAdding(true);
     setError('');
     try {
       if (product.type === 'parfum') {
-        await addPerfume(product.id, quantity, { vente_gros: true });
+        await addPerfume(product.id, parsedQuantity, { vente_gros: true });
       } else if (product.type === 'huile') {
-        await addFinishedEssence(product.id, quantity, undefined, { vente_gros: true });
+        await addFinishedEssence(product.id, parsedQuantity, undefined, { vente_gros: true });
       } else {
-        await addWholesaleEssenceFormat(product.id, quantity);
+        await addWholesaleEssenceFormat(product.id, parsedQuantity);
       }
       const cartError = useCartStore.getState().error;
       if (cartError) throw new Error(cartError);
@@ -179,7 +190,7 @@ function WholesaleProductCard({
           max={product.stock}
           value={quantity}
           onChange={event => {
-            setQuantity(Math.max(1, Number(event.target.value) || 1));
+            setQuantity(event.target.value);
             setCalculation(null);
             setError('');
           }}
@@ -214,8 +225,10 @@ function WholesaleProductCard({
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => void calculate()}
-          disabled={isCalculating || isAdding}
+          onClick={() => {
+            if (hasValidQuantity) void calculate();
+          }}
+          disabled={!hasValidQuantity || isCalculating || isAdding}
           className="inline-flex items-center justify-center gap-1 rounded-md border border-white/10 px-2 py-2 text-[10px] font-semibold uppercase tracking-wide text-foreground/65 transition-colors hover:border-gold/35 hover:text-gold disabled:opacity-50"
         >
           {isCalculating && <Loader2 size={11} className="animate-spin" />}
@@ -224,7 +237,7 @@ function WholesaleProductCard({
         <button
           type="button"
           onClick={() => void addToCart()}
-          disabled={isAdding || isCalculating}
+          disabled={!hasValidQuantity || isAdding || isCalculating}
           className="inline-flex items-center justify-center gap-1 rounded-md border border-[var(--t-btn-ghost-border)] px-2 py-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--t-btn-ghost-text)] transition-colors hover:bg-[var(--t-btn-ghost-hover-bg)] hover:text-[var(--t-btn-ghost-hover-text)] disabled:opacity-50"
         >
           {isAdding ? <Loader2 size={11} className="animate-spin" /> : <ShoppingBag size={11} />}
@@ -261,6 +274,10 @@ export default function WholesaleShopClient() {
   const [activeType, setActiveType] = useState<WholesaleProductType | 'tous'>('tous');
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
   const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [genderFilter, setGenderFilter] = useState('all');
+  const [intensityFilter, setIntensityFilter] = useState('all');
+  const [maxPrice, setMaxPrice] = useState(150000);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -359,9 +376,28 @@ export default function WholesaleShopClient() {
     return allProducts.filter(product => {
       const matchesCategory = activeCategory === null || (product.type === 'parfum' && product.categoryId === activeCategory);
       const matchesSearch = `${product.name} ${product.brand || ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase());
-      return matchesCategory && matchesSearch;
+      const matchesGender = genderFilter === 'all' || (
+        product.type === 'parfum' && (product.gender ?? '').toLocaleLowerCase() === genderFilter
+      );
+      const matchesIntensity = intensityFilter === 'all' || (
+        product.type === 'parfum' && (product.intensity ?? '').toLocaleLowerCase() === intensityFilter
+      );
+      const matchesPrice = maxPrice >= 150000 || product.price <= maxPrice;
+      return matchesCategory && matchesSearch && matchesGender && matchesIntensity && matchesPrice;
     });
-  }, [activeCategory, activeType, bulkEssences, oils, perfumes, search]);
+  }, [activeCategory, activeType, bulkEssences, genderFilter, intensityFilter, maxPrice, oils, perfumes, search]);
+
+  const activeFiltersCount = Number(genderFilter !== 'all') +
+    Number(intensityFilter !== 'all') +
+    Number(maxPrice < 150000) +
+    Number(activeCategory !== null);
+  const resetFilters = () => {
+    setActiveCategory(null);
+    setGenderFilter('all');
+    setIntensityFilter('all');
+    setMaxPrice(150000);
+    setSearch('');
+  };
 
   const typeTabs: { id: WholesaleProductType | 'tous'; label: string }[] = [
     { id: 'tous', label: isEn ? 'All products' : 'Tous les produits' },
@@ -432,7 +468,7 @@ export default function WholesaleShopClient() {
             </div>
           </div>
 
-          {activeType === 'parfum' && categories.length > 0 && (
+          {(activeType === 'parfum' || activeType === 'tous') && categories.length > 0 && (
             <div className="flex gap-2 overflow-x-auto py-1">
               <button
                 type="button"
@@ -459,15 +495,87 @@ export default function WholesaleShopClient() {
           )}
         </div>
 
-        <div className="relative w-full max-w-md">
-          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
-          <input
-            type="search"
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            placeholder={isEn ? 'Search wholesale products…' : 'Rechercher dans le catalogue…'}
-            className="w-full rounded-xl border border-foreground/10 bg-foreground/5 py-3 pl-12 pr-4 text-sm text-foreground outline-none transition-all placeholder:text-foreground/40 hover:bg-foreground/10 focus:border-gold focus:bg-foreground/10"
-          />
+        <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <div className="relative w-full max-w-md">
+            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
+            <input
+              type="search"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder={isEn ? 'Search wholesale products…' : 'Rechercher dans le catalogue…'}
+              className="w-full rounded-xl border border-foreground/10 bg-foreground/5 py-3 pl-12 pr-10 text-sm text-foreground outline-none transition-all placeholder:text-foreground/40 hover:bg-foreground/10 focus:border-gold focus:bg-foreground/10"
+            />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} aria-label={isEn ? 'Clear search' : 'Effacer la recherche'} className="absolute right-3 top-1/2 -translate-y-1/2 text-foreground/45 hover:text-foreground">
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFilters(previous => !previous)}
+            aria-expanded={showFilters}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-3 text-xs font-semibold uppercase tracking-wider transition-colors ${
+              showFilters || activeFiltersCount > 0
+                ? 'border-gold bg-gold/5 text-gold'
+                : 'border-foreground/10 text-foreground/70 hover:bg-foreground/5'
+            }`}
+          >
+            <Filter size={15} />
+            <span className="hidden sm:inline">{isEn ? 'Filters' : 'Filtres'}</span>
+            {activeFiltersCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-black">{activeFiltersCount}</span>}
+          </button>
+        </div>
+
+        {showFilters && (
+          <section className="grid gap-5 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-gold">{isEn ? 'Gender' : 'Genre'}</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ['all', isEn ? 'All' : 'Tous'],
+                  ['homme', isEn ? 'Men' : 'Homme'],
+                  ['femme', isEn ? 'Women' : 'Femme'],
+                  ['mixte', isEn ? 'Unisex' : 'Mixte'],
+                ].map(([value, label]) => (
+                  <button key={value} type="button" onClick={() => setGenderFilter(value)} className={`rounded-lg px-2.5 py-1.5 text-xs transition-colors ${genderFilter === value ? 'bg-gold text-black' : 'bg-white/5 text-foreground/60 hover:bg-white/10'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-gold">{isEn ? 'Intensity' : 'Intensité'}</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ['all', isEn ? 'All' : 'Toutes'],
+                  ['légère', isEn ? 'Light' : 'Légère'],
+                  ['moyenne', isEn ? 'Medium' : 'Moyenne'],
+                  ['forte', isEn ? 'Strong' : 'Forte'],
+                  ['très forte', isEn ? 'Very strong' : 'Très forte'],
+                ].map(([value, label]) => (
+                  <button key={value} type="button" onClick={() => setIntensityFilter(value)} className={`rounded-lg px-2.5 py-1.5 text-xs transition-colors ${intensityFilter === value ? 'bg-gold text-black' : 'bg-white/5 text-foreground/60 hover:bg-white/10'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs">
+                <span className="font-bold uppercase tracking-wider text-gold">{isEn ? 'Maximum price' : 'Prix maximum'}</span>
+                <span className="text-foreground/65">{maxPrice === 150000 ? (isEn ? 'Unlimited' : 'Illimité') : `${maxPrice.toLocaleString('fr-FR')} FCFA`}</span>
+              </div>
+              <input type="range" min="5000" max="150000" step="5000" value={maxPrice} onChange={event => setMaxPrice(Number(event.target.value))} className="w-full accent-gold" />
+              <div className="flex justify-between text-[10px] text-foreground/40"><span>5 000 FCFA</span><span>150 000+ FCFA</span></div>
+            </div>
+            <div className="flex justify-end sm:col-span-2 lg:col-span-3">
+              <button type="button" onClick={resetFilters} disabled={activeFiltersCount === 0 && !search} className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground/45 hover:text-gold disabled:opacity-30">
+                <RotateCcw size={13} />{isEn ? 'Reset filters' : 'Réinitialiser les filtres'}
+              </button>
+            </div>
+          </section>
+        )}
         </div>
 
         {isLoading ? (

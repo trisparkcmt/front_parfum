@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, Plus, Edit2, Trash2, Loader2, RefreshCw, Filter, AlertCircle, X, UploadCloud, ShoppingBag } from 'lucide-react';
 import { InlineCell } from '@/components/admin/InlineCell';
+import { InlineWholesaleTierPriceCell } from '@/components/admin/InlineWholesaleTierPriceCell';
 import { TablePagination } from '@/components/admin/TablePagination';
 import { useTranslation } from 'react-i18next';
 import { CustomSelect } from '@/components/ui/CustomSelect';
@@ -713,6 +714,7 @@ export default function FinishedEssenceAdminPage() {
                   <th className="px-4 py-3">{t('col_essence')}</th>
                   <th className="px-4 py-3">{t('col_size')}</th>
                   <th className="px-4 py-3">{t('col_price')}</th>
+                  <th className="px-4 py-3">{isEn ? 'Wholesale price' : 'Prix de gros'}</th>
                   <th className="px-4 py-3">{t('col_stock')}</th>
                   <th className="px-4 py-3">{t('col_status')}</th>
                   <th className="px-4 py-3 text-right">{t('col_actions')}</th>
@@ -757,6 +759,13 @@ export default function FinishedEssenceAdminPage() {
                     <td className="px-4 py-3 font-semibold text-gold tabular-nums">
                       <InlineCell value={String(item.prix_actuel ?? item.prix ?? '')} onSave={v => patchProduitEssence(item.id, 'prix', v)} disabled={!permissions.canUpdate} inputType="number" display={<>{Number(item.prix_actuel ?? item.prix).toLocaleString()} FCFA</>} className="font-semibold text-gold tabular-nums" />
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <InlineWholesaleTierPriceCell
+                        productType="huile"
+                        productId={Number(item.id)}
+                        disabled={!permissions.canUpdate || !Number(item.id)}
+                      />
+                    </td>
                     <td className="px-4 py-3 font-mono text-foreground/80">
                       <span className="font-mono text-foreground/80 tabular-nums">{item.stock_disponible ?? 0}</span>
                     </td>
@@ -787,7 +796,7 @@ export default function FinishedEssenceAdminPage() {
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center py-12 text-sm italic text-foreground/30">
+                    <td colSpan={9} className="text-center py-12 text-sm italic text-foreground/30">
                       {t('no_results')}
                     </td>
                   </tr>

@@ -5,6 +5,7 @@ import { Loader2, Edit2, Trash2, Plus, Search, Image as ImageIcon, SlidersHorizo
 import { usePathname } from 'next/navigation';
 import { shopService, adminService, boutiqueService } from '@/services/apiService';
 import { InlineCell } from '@/components/admin/InlineCell';
+import { InlineWholesaleTierPriceCell } from '@/components/admin/InlineWholesaleTierPriceCell';
 import { useTranslation } from 'react-i18next';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { Modal } from '@/components/ui/Modal';
@@ -1291,6 +1292,7 @@ export default function PerfumeAdminPage() {
                     <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-foreground/35">{t('col_stock')}</th>
                     <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-foreground/35">{t('col_volume')}</th>
                     <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-foreground/35">{t('col_price')}</th>
+                    <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-foreground/35">{isEn ? 'Wholesale price' : 'Prix de gros'}</th>
                     {isAdmin && (
                       <th className="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-foreground/35">{t('col_margin')}</th>
                     )}
@@ -1391,6 +1393,13 @@ export default function PerfumeAdminPage() {
                               <span className="text-gold">{String(p.prix_actuel ?? '')} FCFA</span>
                             </div>
                           ) : <span>{p.prix_unitaire ? `${p.prix_unitaire} FCFA` : '—'}</span>} className="font-semibold text-foreground tabular-nums" />
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap" onClick={event => event.stopPropagation()}>
+                          <InlineWholesaleTierPriceCell
+                            productType="parfum"
+                            productId={Number(p.id)}
+                            disabled={!permissions.canUpdate || !Number(p.id)}
+                          />
                         </td>
                         {isAdmin && (
                           <td className="px-4 py-3 text-xs font-medium tabular-nums whitespace-nowrap">

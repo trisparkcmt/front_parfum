@@ -13,8 +13,8 @@ export function ReelsSkeleton({ label = 'Chargement des Reels…' }: ReelsSkelet
         <span>{label}</span>
       </div>
 
-      {/* 9:16 Vertical Reels Grid Skeleton */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-5">
+      {/* Match the feed: full-width vertical cards on phones, three columns on desktop. */}
+      <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3">
         {Array.from({ length: 8 }).map((_, index) => (
           <div
             key={index}

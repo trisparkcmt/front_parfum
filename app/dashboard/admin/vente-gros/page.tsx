@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Loader2, Plus, RefreshCw, Save, Trash2, Edit2, Settings2 } from 'lucide-react';
+import { AlertCircle, Loader2, Plus, RefreshCw, Save, Trash2, Edit2, Settings2, Search } from 'lucide-react';
 import { shopService, labService, type WholesaleConfiguration, type WholesaleEssenceFormat, type WholesalePriceTier } from '@/services/apiService';
 import type { Essence } from '@/types';
 import { SlideOver } from '@/components/ui/SlideOver';
@@ -20,6 +20,7 @@ type AdminProductOption = {
   stock?: number;
   volumeMl?: number;
   essenceId?: number;
+  brand?: string;
 };
 type FormatForm = {
   essence: string;
@@ -120,6 +121,8 @@ export default function WholesaleAdminPage() {
   const [isSavingConfiguration, setIsSavingConfiguration] = useState(false);
   const [activeSection, setActiveSection] = useState<'formats' | 'tiers'>('formats');
   const [selectedType, setSelectedType] = useState<WholesaleType>('parfum');
+  const [productSearch, setProductSearch] = useState('');
+  const [debouncedProductSearch, setDebouncedProductSearch] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productPage, setProductPage] = useState(1);
   const [productTotalItems, setProductTotalItems] = useState(0);
@@ -145,6 +148,18 @@ export default function WholesaleAdminPage() {
   const [essencePurchaseCostError, setEssencePurchaseCostError] = useState('');
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const nextSearch = productSearch.trim();
+      if (nextSearch === debouncedProductSearch) return;
+      setDebouncedProductSearch(nextSearch);
+      setProductPage(1);
+      setSelectedProductId('');
+      setTiers([]);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [debouncedProductSearch, productSearch]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([
       shopService.getWholesaleConfiguration(),
@@ -163,6 +178,7 @@ export default function WholesaleAdminPage() {
         stock: Number(format.stock_disponible_ml),
         volumeMl: format.volume_ml,
         essenceId: format.essence,
+        brand: format.essence_nom,
       }));
       setProducts(previous => ({ ...previous, format_essence: formatOptions }));
       setSelectedProductId('');
@@ -213,8 +229,8 @@ export default function WholesaleAdminPage() {
 
     let active = true;
     const fetchProducts = selectedType === 'parfum'
-      ? shopService.getPerfumes({ page: productPage, limit: productPageSize })
-      : shopService.getFinishedEssences({ page: productPage, limit: productPageSize });
+      ? shopService.getPerfumes({ page: productPage, limit: productPageSize, search: debouncedProductSearch || undefined })
+      : shopService.getFinishedEssences({ page: productPage, limit: productPageSize, search: debouncedProductSearch || undefined });
 
     fetchProducts.then(data => {
       if (!active) return;
@@ -241,7 +257,7 @@ export default function WholesaleAdminPage() {
     return () => {
       active = false;
     };
-  }, [activeSection, addToast, isEn, productPage, selectedType]);
+  }, [activeSection, addToast, debouncedProductSearch, isEn, productPage, selectedType]);
 
   useEffect(() => {
     if (!selectedProductId) return;
@@ -265,19 +281,27 @@ export default function WholesaleAdminPage() {
   }, [addToast, isEn, selectedProductId, selectedType]);
 
   const currentProducts = products[selectedType];
-  const currentProductTotalItems = selectedType === 'format_essence' ? currentProducts.length : productTotalItems;
+  const matchingProducts = useMemo(
+    () => selectedType === 'format_essence' && debouncedProductSearch
+      ? currentProducts.filter(product =>
+          `${product.label} ${product.brand ?? ''}`.toLocaleLowerCase().includes(debouncedProductSearch.toLocaleLowerCase())
+        )
+      : currentProducts,
+    [currentProducts, debouncedProductSearch, selectedType]
+  );
+  const currentProductTotalItems = selectedType === 'format_essence' ? matchingProducts.length : productTotalItems;
   const currentProductTotalPages = selectedType === 'format_essence'
-    ? Math.max(1, Math.ceil(currentProducts.length / productPageSize))
+    ? Math.max(1, Math.ceil(matchingProducts.length / productPageSize))
     : productTotalPages;
   const visibleProducts = useMemo(
     () => selectedType === 'format_essence'
-      ? currentProducts.slice((productPage - 1) * productPageSize, productPage * productPageSize)
-      : currentProducts,
-    [currentProducts, productPage, selectedType]
+      ? matchingProducts.slice((productPage - 1) * productPageSize, productPage * productPageSize)
+      : matchingProducts,
+    [matchingProducts, productPage, selectedType]
   );
   const selectedProduct = useMemo(
-    () => currentProducts.find(product => String(product.id) === selectedProductId),
-    [currentProducts, selectedProductId]
+    () => matchingProducts.find(product => String(product.id) === selectedProductId),
+    [matchingProducts, selectedProductId]
   );
   const selectProductType = (type: WholesaleType) => {
     if (type === selectedType) return;
@@ -741,6 +765,17 @@ export default function WholesaleAdminPage() {
                   ))}
                 </div>
               </div>
+              <label className="relative block w-full sm:max-w-xs">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground/40" />
+                <input
+                  type="search"
+                  value={productSearch}
+                  onChange={event => setProductSearch(event.target.value)}
+                  placeholder={isEn ? 'Search products…' : 'Rechercher un produit…'}
+                  aria-label={isEn ? 'Search products' : 'Rechercher un produit'}
+                  className="w-full rounded-lg border border-white/10 bg-white/[0.03] py-2 pl-9 pr-3 text-xs text-foreground outline-none placeholder:text-foreground/35 focus:border-gold/50"
+                />
+              </label>
               <button type="button" onClick={openNewTier} disabled={!selectedProductId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-3 py-2.5 text-xs font-semibold text-black disabled:opacity-50">
                 <Plus size={13} />{isEn ? 'Add tier' : 'Ajouter un palier'}
               </button>

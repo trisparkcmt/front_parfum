@@ -12,12 +12,13 @@ import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import AppImage from '@/components/ui/AppImage';
 import { CustomSelect } from '@/components/ui/CustomSelect';
-import { labService, shopService } from '@/services/apiService';
+import { labService, shopService, type WholesaleEssenceFormat } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
 import { useCatalogPermissions } from '@/hooks/useCatalogPermissions';
 import CatalogAccessNotice from '@/components/catalog/CatalogAccessNotice';
 import { FloatInput } from '@/components/ui/Input';
 import { SlideOver } from '@/components/ui/SlideOver';
+import { extractApiError } from '@/lib/apiError';
 
 /* ── Inline translations ─────────────────────────────────────────────────── */
 const T = {
@@ -186,12 +187,102 @@ function IconButton({ icon: Icon, onClick, title, tint = 'gold' }: { icon: Lucid
   );
 }
 
+function EssenceWholesalePriceCell({
+  formats,
+  isEn,
+  disabled,
+  onSave,
+  onCreate,
+}: {
+  formats: WholesaleEssenceFormat[];
+  isEn: boolean;
+  disabled: boolean;
+  onSave: (format: WholesaleEssenceFormat, price: string) => void;
+  onCreate: (volumeMl: string, price: string) => Promise<boolean>;
+}) {
+  const [isAdding, setIsAdding] = useState(false);
+  const [volumeMl, setVolumeMl] = useState('');
+  const [price, setPrice] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const createFormat = async () => {
+    const parsedVolume = Number(volumeMl);
+    const parsedPrice = Number(price);
+    if (!Number.isFinite(parsedVolume) || parsedVolume <= 0 || !Number.isFinite(parsedPrice) || parsedPrice <= 0 || isSaving) return;
+    setIsSaving(true);
+    try {
+      if (await onCreate(volumeMl, price)) {
+        setVolumeMl('');
+        setPrice('');
+        setIsAdding(false);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="min-w-40 space-y-1.5">
+      {formats.map(format => (
+        <div key={format.id} className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="text-[10px] text-foreground/45">{format.nom ? `${format.nom} · ${format.volume_ml} ml` : `${format.volume_ml} ml`}</span>
+          <InlineCell
+            value={format.prix_unitaire}
+            onSave={value => onSave(format, value)}
+            disabled={disabled || !format.actif}
+            inputType="number"
+            display={<>{Number(format.prix_unitaire).toLocaleString('fr-FR')} FCFA</>}
+            className="text-xs font-medium text-gold tabular-nums"
+          />
+        </div>
+      ))}
+      {formats.length === 0 && <span className="text-xs text-foreground/35">—</span>}
+      {!disabled && (
+        isAdding ? (
+          <div className="flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
+            <input
+              type="number"
+              min="1"
+              value={volumeMl}
+              onChange={event => setVolumeMl(event.target.value)}
+              placeholder={isEn ? 'Volume ml' : 'Volume ml'}
+              aria-label={isEn ? 'Wholesale format volume in milliliters' : 'Volume du format de gros en millilitres'}
+              className="w-20 rounded border border-white/10 bg-white/[0.04] px-1.5 py-1 text-[10px] text-foreground outline-none focus:border-gold/50"
+            />
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={price}
+              onChange={event => setPrice(event.target.value)}
+              placeholder={isEn ? 'Price' : 'Prix'}
+              aria-label={isEn ? 'Wholesale format price' : 'Prix du format de gros'}
+              className="w-20 rounded border border-white/10 bg-white/[0.04] px-1.5 py-1 text-[10px] text-foreground outline-none focus:border-gold/50"
+            />
+            <button type="button" onClick={() => void createFormat()} disabled={isSaving || !volumeMl || !price} className="rounded px-1.5 py-1 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40">
+              {isSaving ? <Loader2 size={12} className="animate-spin" /> : (isEn ? 'Save' : 'OK')}
+            </button>
+            <button type="button" onClick={() => setIsAdding(false)} disabled={isSaving} aria-label={isEn ? 'Cancel' : 'Annuler'} className="rounded px-1 py-1 text-foreground/45 hover:bg-white/10 disabled:opacity-40">
+              <X size={12} />
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setIsAdding(true)} className="block text-[10px] font-medium text-gold/70 hover:text-gold">
+            + {isEn ? 'Add format' : 'Ajouter un format'}
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
 export default function EssencesPage() {
   const permissions = useCatalogPermissions('essences');
   const { i18n } = useTranslation();
   const isEn = i18n.language?.startsWith('en') ?? false;
   const t = useCallback((k: TKey) => isEn ? T.en[k] : T.fr[k], [isEn]);
   const [essences, setEssences] = useState<EssenceRecord[]>([]);
+  const [wholesaleFormats, setWholesaleFormats] = useState<WholesaleEssenceFormat[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -329,14 +420,46 @@ export default function EssencesPage() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const allEssences = await labService.getEssences();
+      const [allEssences, allWholesaleFormats] = await Promise.all([
+        labService.getEssences(),
+        shopService.getWholesaleEssenceFormats(),
+      ]);
       setEssences(allEssences);
+      setWholesaleFormats(allWholesaleFormats);
     } catch {
       addToast(t('toast_load_error'), 'error');
     } finally {
       setLoading(false);
     }
   }, [addToast, t]);
+
+  const updateWholesaleFormatPrice = async (format: WholesaleEssenceFormat, price: string) => {
+    try {
+      const updated = await shopService.updateWholesaleEssenceFormat(format.id, { prix_unitaire: price });
+      setWholesaleFormats(previous => previous.map(item => item.id === updated.id ? updated : item));
+      addToast(isEn ? 'Wholesale price saved.' : 'Prix de gros enregistré.', 'success');
+    } catch (error) {
+      addToast(extractApiError(error, isEn ? 'Unable to save wholesale price.' : 'Impossible d’enregistrer le prix de gros.'), 'error');
+    }
+  };
+
+  const createWholesaleFormat = async (essenceId: number, volume: string, price: string): Promise<boolean> => {
+    try {
+      const created = await shopService.createWholesaleEssenceFormat({
+        essence: essenceId,
+        volume_ml: Number(volume),
+        prix_unitaire: price,
+        marge_minimale_pct: '20.00',
+        actif: true,
+      });
+      setWholesaleFormats(previous => [...previous, created]);
+      addToast(isEn ? 'Wholesale format created.' : 'Format de gros créé.', 'success');
+      return true;
+    } catch (error) {
+      addToast(extractApiError(error, isEn ? 'Unable to create wholesale format.' : 'Impossible de créer le format de gros.'), 'error');
+      return false;
+    }
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => void fetchData(), 0);
@@ -814,6 +937,7 @@ export default function EssencesPage() {
                   <th className="px-3 py-3">{t('col_category')}</th>
                   <th className="px-3 py-3">{t('col_characteristics')}</th>
                   <th className="px-3 py-3">Prix / ml</th>
+                  <th className="px-3 py-3">{isEn ? 'Wholesale price' : 'Prix de gros'}</th>
                   <th className="px-3 py-3">{t('col_canal')}</th>
                   <th className="pr-4 py-3 text-right">Actions</th>
                 </tr>
@@ -856,6 +980,15 @@ export default function EssencesPage() {
                       <InlineCell value={String(essence.prix_par_ml ?? '0')} onSave={(v: string) => patchEssence(essence.slug || String(essence.id), 'prix_par_ml', v)} disabled={!permissions.canUpdate} inputType="number" display={<>{Number(essence.prix_par_ml || 0).toLocaleString()} FCFA</>} className="font-medium text-foreground tabular-nums" />
                     </td>
                     <td className="px-3 py-3">
+                      <EssenceWholesalePriceCell
+                        formats={wholesaleFormats.filter(format => format.essence === essence.id)}
+                        isEn={isEn}
+                        disabled={!permissions.canUpdate}
+                        onSave={(format, price) => void updateWholesaleFormatPrice(format, price)}
+                        onCreate={(volume, price) => createWholesaleFormat(essence.id, volume, price)}
+                      />
+                    </td>
+                    <td className="px-3 py-3">
                       {essence.vendu_comme_produit_fini ? (
                         <StatusChip variant="emerald" label={t('canal_boutique')} icon={ShoppingBag} />
                       ) : (
@@ -886,7 +1019,7 @@ export default function EssencesPage() {
                 ))}
                 {currentItems.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm italic text-foreground/30">
+                    <td colSpan={9} className="py-10 text-center text-sm italic text-foreground/30">
                       {t('no_results')}
                     </td>
                   </tr>
