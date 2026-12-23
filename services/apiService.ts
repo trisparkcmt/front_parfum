@@ -319,7 +319,10 @@ export const shopService = {
   },
 
   getWholesaleEssenceFormats: async (params?: { essence?: number; actif?: boolean }): Promise<WholesaleEssenceFormat[]> => {
-    const response = await api.get('shop/gros/formats-essence/', { params });
+    const response = await api.get('shop/gros/formats-essence/', {
+      params,
+      headers: { 'X-Vente-Type': 'gros' },
+    });
     const data = response.data;
     const formats = data?.results || data?.resultats || data;
     if (!Array.isArray(formats)) throw new Error('Invalid wholesale essence formats response');
@@ -392,7 +395,9 @@ export const shopService = {
     produit_id: number;
     quantite: number;
   }): Promise<WholesalePriceCalculation> => {
-    const response = await api.post('shop/gros/calculer/', data);
+    const response = await api.post('shop/gros/calculer/', data, {
+      headers: { 'X-Vente-Type': 'gros' },
+    });
     return response.data;
   },
 
@@ -418,8 +423,12 @@ export const shopService = {
     saison?: string;
     tags?: string;
     categorie?: number;
+    vente_gros?: boolean;
   }) => {
-    const response = await api.get('shop/parfums/', { params });
+    const response = await api.get('shop/parfums/', {
+      params,
+      headers: params?.vente_gros ? { 'X-Vente-Type': 'gros' } : undefined,
+    });
     return response.data;
   },
 
@@ -952,10 +961,13 @@ export const shopService = {
     limit?: number;
     search?: string;
     ordering?: string;
+    vente_gros?: boolean;
   }) => {
     const response = await api.get('shop/produits-essence/', {
       params,
-      headers: { 'X-Context': isDashboardContext() ? 'dashboard' : 'boutique' },
+      headers: params?.vente_gros
+        ? { 'X-Vente-Type': 'gros', 'X-Context': 'boutique' }
+        : { 'X-Context': isDashboardContext() ? 'dashboard' : 'boutique' },
     });
     return response.data;
   },

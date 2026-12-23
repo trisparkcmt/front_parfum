@@ -285,8 +285,8 @@ export default function WholesaleShopClient() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      shopService.getPerfumes({ page: 1, limit: 50 }),
-      shopService.getFinishedEssences({ page: 1, limit: 50 }),
+      shopService.getPerfumes({ page: 1, limit: 50, vente_gros: true }),
+      shopService.getFinishedEssences({ page: 1, limit: 50, vente_gros: true }),
       shopService.getWholesaleEssenceFormats({ actif: true }),
       shopService.getPerfumeCategories(),
       shopService.getWholesaleConfiguration(),
@@ -337,10 +337,10 @@ export default function WholesaleShopClient() {
       const nextOilPage = oilPage + 1;
       const [perfumeData, oilData] = await Promise.all([
         loadPerfumes
-          ? shopService.getPerfumes({ page: nextPerfumePage, limit: 50 })
+          ? shopService.getPerfumes({ page: nextPerfumePage, limit: 50, vente_gros: true })
           : Promise.resolve(null),
         loadOils
-          ? shopService.getFinishedEssences({ page: nextOilPage, limit: 50 })
+          ? shopService.getFinishedEssences({ page: nextOilPage, limit: 50, vente_gros: true })
           : Promise.resolve(null),
       ]);
 
