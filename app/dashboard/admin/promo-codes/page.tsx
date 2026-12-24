@@ -10,6 +10,7 @@ import { adminService, api } from '@/services/apiService';
 import { useToastStore } from '@/store/useToastStore';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { getLocalizedToast } from '@/lib/toastMessages';
+import { WholesalePromoSection } from '@/components/admin/WholesalePromoSection';
 
 // API helpers
 const promoApi = {
@@ -544,6 +545,9 @@ export default function PromoCodesPage() {
           </div>
         )}
       </SlideOver>
+
+      {/* Wholesale Promo Codes Section (Superuser only) */}
+      <WholesalePromoSection />
     </div>
   );
 }

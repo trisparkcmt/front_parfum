@@ -183,16 +183,9 @@ export default function CartPage() {
     e.preventDefault();
     if (!promoInput.trim()) return;
 
-    try {
-      await applyPromoCode(promoInput);
+    const applied = await applyPromoCode(promoInput);
+    if (applied) {
       setPromoInput('');
-    } catch (error) {
-      addToast(
-        t('invalid_promo', {
-          defaultValue: isEn ? 'Invalid promo code' : 'Code promo invalide',
-        }),
-        'error'
-      );
     }
   };
 
@@ -392,14 +385,27 @@ export default function CartPage() {
       if (popupWindow) {
         popupWindow.close();
       }
-      const minimumErrors = err?.response?.data?.minimums_vente_gros;
+      const data = err?.response?.data;
+      const minimumErrors = data?.minimums_vente_gros;
       const minimumErrorMessage = minimumErrors && typeof minimumErrors === 'object'
         ? Object.values(minimumErrors).filter(value => typeof value === 'string').join(' ')
         : '';
+      const codePromoError = Array.isArray(data?.code_promo)
+        ? data.code_promo.join(' ')
+        : typeof data?.code_promo === 'string'
+        ? data.code_promo
+        : '';
+      const nonFieldError = Array.isArray(data?.non_field_errors)
+        ? data.non_field_errors.join(' ')
+        : typeof data?.non_field_errors === 'string'
+        ? data.non_field_errors
+        : '';
       const msg =
-        err?.response?.data?.detail ||
-        err?.response?.data?.message ||
-        err?.response?.data?.panier ||
+        data?.detail ||
+        data?.message ||
+        data?.panier ||
+        codePromoError ||
+        nonFieldError ||
         minimumErrorMessage ||
         t('order_error', {
           defaultValue: isEn ? 'An error occurred while placing the order.' : 'Erreur lors du passage de la commande.',
@@ -586,7 +592,14 @@ export default function CartPage() {
 
             {hasWholesaleLines && (
               <div className="mb-5 space-y-2 rounded-xl border border-gold/20 bg-gold/5 p-3 text-xs">
-                <p className="font-semibold text-gold">{isEn ? 'Wholesale minimums' : 'Minimums de vente en gros'}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-gold">{isEn ? 'Wholesale minimums' : 'Minimums de vente en gros'}</p>
+                  {cart?.id && (
+                    <span className="font-mono text-[10px] text-gold/80 bg-gold/10 px-2 py-0.5 rounded border border-gold/20">
+                      {isEn ? 'Cart' : 'Panier'} #{cart.id}
+                    </span>
+                  )}
+                </div>
                 {wholesaleConfig && (
                   <>
                     {wholesalePerfumeQuantity > 0 && (
@@ -797,7 +810,13 @@ export default function CartPage() {
                     <Tag size={14} />
                     {cart.code_promo_applique}
                   </span>
-                  <span className="tabular-nums">-{cart.remise_pourcentage}%</span>
+                  <span className="tabular-nums">
+                    {Number(cart.remise_pourcentage) > 0
+                      ? `-${Number(cart.remise_pourcentage)}%`
+                      : Number(cart.remise_montant) > 0
+                      ? `-${formatPrice(Number(cart.remise_montant))}`
+                      : `-${cart.remise_pourcentage || 0}%`}
+                  </span>
                 </div>
               )}
 

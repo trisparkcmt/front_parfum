@@ -42,6 +42,7 @@ export interface WholesaleConfiguration {
   minimum_huiles: number;
   minimum_essences_ml: number;
   autoriser_panier_mixte: boolean;
+  categories_parfum_eligibles?: number[] | Array<{ id: number }>;
   date_modification?: string;
 }
 

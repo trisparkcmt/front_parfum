@@ -6,6 +6,7 @@ import { shopService, labService, type WholesaleConfiguration, type WholesaleEss
 import type { Essence } from '@/types';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { TablePagination } from '@/components/admin/TablePagination';
+import { InlineCell } from '@/components/admin/InlineCell';
 import { useToastStore } from '@/store/useToastStore';
 import { useTranslation } from 'react-i18next';
 import { extractCatalogMeta, fetchAllCatalogPages } from '@/lib/catalogUtils';
@@ -35,6 +36,11 @@ type TierForm = {
   prix_unitaire: string;
   marge_minimale_pct: string;
   actif: boolean;
+};
+
+type PerfumeCategoryOption = {
+  id: number;
+  label: string;
 };
 
 const emptyFormatForm: FormatForm = {
@@ -100,6 +106,12 @@ function readPrice(...values: unknown[]): number | undefined {
   return undefined;
 }
 
+function normalizeEligibleCategoryIds(categories: WholesaleConfiguration['categories_parfum_eligibles']): number[] {
+  return (categories ?? [])
+    .map(category => typeof category === 'number' ? category : category.id)
+    .filter((id): id is number => Number.isInteger(id) && id > 0);
+}
+
 function formatPrice(value: string | number) {
   return `${Number(value).toLocaleString('fr-FR')} FCFA`;
 }
@@ -109,6 +121,7 @@ export default function WholesaleAdminPage() {
   const isEn = i18n.language?.startsWith('en') ?? false;
   const addToast = useToastStore(state => state.addToast);
   const [configuration, setConfiguration] = useState<WholesaleConfiguration | null>(null);
+  const [perfumeCategories, setPerfumeCategories] = useState<PerfumeCategoryOption[]>([]);
   const [formats, setFormats] = useState<WholesaleEssenceFormat[]>([]);
   const [essences, setEssences] = useState<Essence[]>([]);
   const [products, setProducts] = useState<Record<WholesaleType, AdminProductOption[]>>({
@@ -165,11 +178,24 @@ export default function WholesaleAdminPage() {
       shopService.getWholesaleConfiguration(),
       shopService.getWholesaleEssenceFormats({ actif: true }),
       shopService.getWholesaleEssenceFormats({ actif: false }),
-    ]).then(([config, activeFormats, inactiveFormats]) => {
+      shopService.getPerfumeCategories(),
+    ]).then(([config, activeFormats, inactiveFormats, categoryData]) => {
       if (!active) return;
       const allFormats = [...activeFormats, ...inactiveFormats]
         .filter((format, index, list) => list.findIndex(item => item.id === format.id) === index);
-      setConfiguration(config);
+      setConfiguration({
+        ...config,
+        categories_parfum_eligibles: normalizeEligibleCategoryIds(config.categories_parfum_eligibles),
+      });
+      const categoryRows = Array.isArray(categoryData)
+        ? categoryData
+        : records(categoryData);
+      setPerfumeCategories(categoryRows
+        .map(category => ({
+          id: Number(category.id),
+          label: String(category.nom ?? category.name ?? ''),
+        }))
+        .filter(category => Number.isInteger(category.id) && category.id > 0 && category.label));
       setFormats(allFormats);
       const formatOptions = allFormats.map(format => ({
         id: format.id,
@@ -382,14 +408,21 @@ export default function WholesaleAdminPage() {
     if (!configuration) return;
     setIsSavingConfiguration(true);
     try {
-      const { minimum_parfums, minimum_huiles, minimum_essences_ml, autoriser_panier_mixte } = configuration;
+      const { minimum_parfums, minimum_huiles, minimum_essences_ml, autoriser_panier_mixte, categories_parfum_eligibles } = configuration;
+      const eligibleCategoryIdList = (categories_parfum_eligibles ?? [])
+        .map(category => typeof category === 'number' ? category : category.id)
+        .filter(id => Number.isInteger(id) && id > 0);
       const updated = await shopService.updateWholesaleConfiguration({
         minimum_parfums,
         minimum_huiles,
         minimum_essences_ml,
         autoriser_panier_mixte,
+        categories_parfum_eligibles: eligibleCategoryIdList,
       });
-      setConfiguration(updated);
+      setConfiguration({
+        ...updated,
+        categories_parfum_eligibles: normalizeEligibleCategoryIds(updated.categories_parfum_eligibles),
+      });
       addToast(isEn ? 'Wholesale rules saved.' : 'Règles de vente en gros enregistrées.', 'success');
     } catch (error) {
       addToast(extractApiError(error, isEn ? 'Unable to save wholesale rules.' : 'Impossible d’enregistrer les règles de gros.'), 'error');
@@ -542,21 +575,6 @@ export default function WholesaleAdminPage() {
     setIsTierModalOpen(true);
   };
 
-  const openEditTier = (tier: WholesalePriceTier) => {
-    setEditingTier(tier);
-    setTierForm({
-      quantite_min: String(tier.quantite_min),
-      prix_unitaire: tier.prix_unitaire,
-      marge_minimale_pct: tier.marge_minimale_pct,
-      actif: tier.actif,
-    });
-    setTierError('');
-    setEssencePurchaseCostPerMl(null);
-    setEssencePurchaseCostError('');
-    setEssencePurchaseCostLoading(Boolean(selectedType === 'format_essence' && selectedProduct?.essenceId));
-    setIsTierModalOpen(true);
-  };
-
   const saveTier = async () => {
     const quantiteMin = Number(tierForm.quantite_min);
     if (!selectedProductId || !Number.isInteger(quantiteMin) || quantiteMin < 1 || !tierForm.prix_unitaire.trim()) {
@@ -604,6 +622,25 @@ export default function WholesaleAdminPage() {
       addToast(isEn ? 'Price tier deleted.' : 'Palier supprimé.', 'success');
     } catch {
       addToast(isEn ? 'Unable to delete price tier.' : 'Impossible de supprimer le palier.', 'error');
+    }
+  };
+
+  const patchTier = async (
+    tier: WholesalePriceTier,
+    field: 'quantite_min' | 'prix_unitaire' | 'marge_minimale_pct',
+    value: string
+  ) => {
+    try {
+      const payload: Partial<Pick<WholesalePriceTier, 'quantite_min' | 'prix_unitaire' | 'marge_minimale_pct'>> =
+        field === 'quantite_min'
+          ? { quantite_min: Number(value) }
+          : { [field]: value };
+      const updated = await shopService.updateWholesalePriceTier(tier.id, payload);
+      setTiers(previous => previous.map(item => item.id === updated.id ? updated : item)
+        .sort((a, b) => a.quantite_min - b.quantite_min));
+      addToast(isEn ? 'Price tier updated.' : 'Palier mis à jour.', 'success');
+    } catch (error) {
+      addToast(extractApiError(error, isEn ? 'Unable to update price tier.' : 'Impossible de mettre à jour le palier.'), 'error');
     }
   };
 
@@ -673,6 +710,57 @@ export default function WholesaleAdminPage() {
               {isEn ? 'Allow regular and wholesale items in one cart' : 'Autoriser les achats simples et en gros dans un panier'}
             </span>
           </label>
+        </div>
+        <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+          <div className="mb-3">
+            <h3 className="text-xs font-semibold text-foreground">
+              {isEn ? 'Perfume categories eligible for wholesale' : 'Catégories de parfum éligibles au gros'}
+            </h3>
+            <p className="mt-1 text-[11px] text-foreground/45">
+              {isEn
+                ? 'Select the perfume categories that may be sold in wholesale mode.'
+                : 'Sélectionnez les catégories de parfum pouvant être vendues en mode gros.'}
+            </p>
+          </div>
+          {perfumeCategories.length === 0 ? (
+            <p className="text-xs text-foreground/35">
+              {isEn ? 'No perfume categories available.' : 'Aucune catégorie de parfum disponible.'}
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {perfumeCategories.map(category => {
+                const selectedIds = normalizeEligibleCategoryIds(configuration.categories_parfum_eligibles);
+                const selected = selectedIds.includes(category.id);
+                return (
+                  <label
+                    key={category.id}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-xs transition-colors ${
+                      selected
+                        ? 'border-gold/40 bg-gold/[0.08] text-gold'
+                        : 'border-white/10 text-foreground/65 hover:border-white/20'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={event => {
+                        setConfiguration(previous => {
+                          if (!previous) return previous;
+                          const ids = normalizeEligibleCategoryIds(previous.categories_parfum_eligibles);
+                          const nextIds = event.target.checked
+                            ? [...ids, category.id].filter((id, index, list) => list.indexOf(id) === index)
+                            : ids.filter(id => id !== category.id);
+                          return { ...previous, categories_parfum_eligibles: nextIds };
+                        });
+                      }}
+                      className="h-4 w-4 accent-gold"
+                    />
+                    <span className="truncate">{category.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -866,21 +954,46 @@ export default function WholesaleAdminPage() {
               <div className="overflow-x-auto rounded-xl border border-white/10">
                 <table className="w-full text-left text-xs">
                   <thead><tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-foreground/40">
-                    <th className="px-3 py-3">{isEn ? 'Minimum quantity' : 'Quantité minimale'}</th>
+                    <th className="px-3 py-3">{isEn ? 'Quantity range' : 'Plage de quantité'}</th>
                     <th className="px-3 py-3">{isEn ? 'Unit price' : 'Prix unitaire'}</th>
                     <th className="px-3 py-3">{isEn ? 'Margin floor' : 'Marge minimale'}</th>
                     <th className="px-3 py-3">{isEn ? 'Status' : 'Statut'}</th>
                     <th className="px-3 py-3 text-right">{isEn ? 'Actions' : 'Actions'}</th>
                   </tr></thead>
                   <tbody className="divide-y divide-white/5">
-                    {[...tiers].sort((a, b) => a.quantite_min - b.quantite_min).map(tier => (
+                    {[...tiers].sort((a, b) => a.quantite_min - b.quantite_min).map((tier, index, sortedTiers) => (
                       <tr key={tier.id}>
-                        <td className="px-3 py-3">{tier.quantite_min}</td>
-                        <td className="px-3 py-3">{formatPrice(tier.prix_unitaire)}</td>
-                        <td className="px-3 py-3">{tier.marge_minimale_pct}%</td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-1">
+                            <InlineCell
+                              value={String(tier.quantite_min)}
+                              onSave={value => void patchTier(tier, 'quantite_min', value)}
+                              inputType="number"
+                              className="text-foreground/80 tabular-nums"
+                            />
+                            <span className="text-foreground/35">– {sortedTiers[index + 1] ? sortedTiers[index + 1].quantite_min - 1 : '∞'}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <InlineCell
+                            value={tier.prix_unitaire}
+                            onSave={value => void patchTier(tier, 'prix_unitaire', value)}
+                            inputType="number"
+                            display={formatPrice(tier.prix_unitaire)}
+                            className="font-semibold text-gold tabular-nums"
+                          />
+                        </td>
+                        <td className="px-3 py-3">
+                          <InlineCell
+                            value={tier.marge_minimale_pct}
+                            onSave={value => void patchTier(tier, 'marge_minimale_pct', value)}
+                            inputType="number"
+                            display={<>{tier.marge_minimale_pct}%</>}
+                            className="text-foreground/80 tabular-nums"
+                          />
+                        </td>
                         <td className="px-3 py-3"><span className={tier.actif ? 'text-emerald-400' : 'text-foreground/35'}>{tier.actif ? (isEn ? 'Active' : 'Actif') : (isEn ? 'Inactive' : 'Inactif')}</span></td>
                         <td className="px-3 py-3"><div className="flex justify-end gap-1">
-                          <button type="button" onClick={() => openEditTier(tier)} aria-label={isEn ? 'Edit tier' : 'Modifier le palier'} className="rounded-md p-2 text-foreground/45 hover:text-gold"><Edit2 size={13} /></button>
                           <button type="button" onClick={() => void deleteTier(tier)} aria-label={isEn ? 'Delete tier' : 'Supprimer le palier'} className="rounded-md p-2 text-foreground/45 hover:text-red-400"><Trash2 size={13} /></button>
                         </div></td>
                       </tr>

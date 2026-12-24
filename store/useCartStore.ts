@@ -275,7 +275,7 @@ interface CartState {
   removeItem: (type: CartLine['type'], ligneId: number) => Promise<void>;
 
   // Promo codes
-  applyPromoCode: (code: string) => Promise<void>;
+  applyPromoCode: (code: string) => Promise<boolean>;
   removePromoCode: () => Promise<void>;
 
   // Helpers
@@ -679,7 +679,7 @@ export const useCartStore = create<CartState>()(
         const state = get();
         try {
           const cartData = await cartService.applyPromoCode({
-            code_promo: code.toUpperCase(),
+            code_promo: code.trim().toUpperCase(),
             panier_id: state.panierId || undefined,
           });
           const normalizedCart = normalizeCartData(cartData);
@@ -695,12 +695,15 @@ export const useCartStore = create<CartState>()(
             ),
             'success'
           );
+          return true;
         } catch (error: any) {
-          const errorMsg =
-            error.response?.data?.detail ||
-            getLocalizedToast('Promo code could not be applied', 'Impossible d’appliquer le code promo');
+          const errorMsg = extractApiError(
+            error,
+            getLocalizedToast('Promo code could not be applied', 'Impossible d’appliquer le code promo')
+          );
           set({ error: errorMsg, isLoading: false });
           addToast(errorMsg, 'error');
+          return false;
         }
       },
 
@@ -720,8 +723,10 @@ export const useCartStore = create<CartState>()(
           });
           addToast(getLocalizedToast('Promo code removed', 'Code promo retiré'), 'success');
         } catch (error: any) {
-          const errorMsg =
-            error.response?.data?.detail || 'Erreur lors du retrait du code promo';
+          const errorMsg = extractApiError(
+            error,
+            getLocalizedToast('Error removing promo code', 'Erreur lors du retrait du code promo')
+          );
           set({ error: errorMsg, isLoading: false });
           addToast(errorMsg, 'error');
         }
