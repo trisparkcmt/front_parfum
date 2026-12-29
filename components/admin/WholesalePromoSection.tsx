@@ -81,6 +81,70 @@ function formatAmount(val?: string | number | null): string {
   return `${num.toLocaleString('fr-FR')} FCFA`;
 }
 
+function formatPromoShareText(c: WholesalePromoCode): string {
+  const lines: string[] = [
+    `Code promo gros : ${c.code}`,
+    `Mode de remise : ${c.mode_remise === 'globale' ? 'Globale' : 'Par familles'}`,
+  ];
+
+  if (c.mode_remise === 'globale') {
+    lines.push(`Remise globale : ${formatAmount(c.montant_global)}`);
+  } else {
+    const discounts: string[] = [];
+    if (Number(c.montant_parfums) > 0) {
+      discounts.push(`Parfums ${formatAmount(c.montant_parfums)}`);
+    }
+    if (Number(c.montant_huiles) > 0) {
+      discounts.push(`Huiles ${formatAmount(c.montant_huiles)}`);
+    }
+    if (Number(c.montant_essences) > 0) {
+      discounts.push(`Essences ${formatAmount(c.montant_essences)}`);
+    }
+    if (discounts.length > 0) {
+      lines.push(`Remises par famille : ${discounts.join(' | ')}`);
+    }
+  }
+
+  const families: string[] = [];
+  const ranges: string[] = [];
+
+  if (c.min_parfums !== null && c.min_parfums !== undefined) {
+    families.push('Parfums');
+    ranges.push(`- Parfums : min ${c.min_parfums} / max ${c.max_parfums} unités`);
+  }
+  if (c.min_huiles !== null && c.min_huiles !== undefined) {
+    families.push('Huiles');
+    ranges.push(`- Huiles : min ${c.min_huiles} / max ${c.max_huiles} flacons`);
+  }
+  if (c.min_essences_litres !== null && c.min_essences_litres !== undefined) {
+    families.push('Essences');
+    ranges.push(
+      `- Essences : min ${c.min_essences_litres} / max ${c.max_essences_litres} L`
+    );
+  }
+
+  const resolvedFamilies =
+    c.familles_autorisees && c.familles_autorisees.length > 0
+      ? c.familles_autorisees
+      : families;
+
+  if (resolvedFamilies.length > 0) {
+    lines.push(`Familles applicables : ${resolvedFamilies.join(', ')}`);
+  }
+  if (ranges.length > 0) {
+    lines.push('Quantités autorisées :');
+    lines.push(...ranges);
+  }
+
+  lines.push(
+    `Statut : ${
+      c.commande_utilisatrice ? 'Utilisé' : c.est_actif ? 'Actif' : 'Inactif'
+    }`
+  );
+
+  return lines.join('\n');
+}
+
 function WholesaleStatusChip({
   active,
   used,
@@ -126,7 +190,6 @@ export function WholesalePromoSection() {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Creation form state
-  const [panierId, setPanierId] = useState('');
   const [codeInput, setCodeInput] = useState('');
   const [modeRemise, setModeRemise] = useState<'globale' | 'familles'>('globale');
   const [montantGlobal, setMontantGlobal] = useState('');
@@ -204,7 +267,6 @@ export function WholesalePromoSection() {
 
   const resetForm = () => {
     setFormError(null);
-    setPanierId('');
     setCodeInput('');
     setModeRemise('globale');
     setMontantGlobal('');
@@ -228,34 +290,26 @@ export function WholesalePromoSection() {
     setShowCreateModal(true);
   };
 
-  const handleCopyCode = async (code: string) => {
+  const handleCopyCode = async (promo: WholesalePromoCode) => {
     try {
-      await navigator.clipboard.writeText(code);
-      addToast(`Code ${code} copié`, 'success');
+      await navigator.clipboard.writeText(formatPromoShareText(promo));
+      addToast(`Détails du code ${promo.code} copiés`, 'success');
     } catch {
-      addToast('Impossible de copier le code', 'error');
+      addToast('Impossible de copier les détails du code', 'error');
     }
   };
 
   const handleCreate = async () => {
     setFormError(null);
 
-    const parsedPanierId = Number(panierId);
-    if (!panierId.trim() || !Number.isInteger(parsedPanierId) || parsedPanierId <= 0) {
-      const msg = 'Un ID de panier actif valide (entier positif) est requis.';
-      setFormError(msg);
-      return;
-    }
-
     if (!enableParfums && !enableHuiles && !enableEssences) {
       setFormError(
-        'Veuillez activer au moins une famille présente dans le panier source.'
+        'Veuillez activer au moins une famille autorisée.'
       );
       return;
     }
 
     const payload: Record<string, unknown> = {
-      panier_id: parsedPanierId,
       mode_remise: modeRemise,
       est_actif: estActif,
     };
@@ -520,7 +574,7 @@ export function WholesalePromoSection() {
                 Fonctionnement des codes promo gros
               </p>
               <p className="text-foreground/60 leading-relaxed">
-                Le code est émis à partir d&apos;un <span className="font-mono text-foreground/80">panier_id</span> actif contenant uniquement des articles en gros et lié à un compte client. Il reste valable pour une seule commande tant que les familles et quantités respectent les plages configurées.
+                Créez un code de remise fixe (globale ou par famille) avec des plages de quantités autorisées. Il reste valable tant que les familles et quantités du panier respectent les plages configurées.
               </p>
             </div>
           </div>
@@ -569,9 +623,9 @@ export function WholesalePromoSection() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleCopyCode(c.code);
+                                  handleCopyCode(c);
                                 }}
-                                title="Copier le code"
+                                title="Copier le code et ses paramètres"
                                 className="p-1 text-foreground/35 hover:text-gold transition-colors"
                               >
                                 <Copy size={12} />
@@ -627,7 +681,7 @@ export function WholesalePromoSection() {
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         title="Créer un code promo gros"
-        description="Configurez la remise et les plages de quantités à partir d'un panier gros actif."
+        description="Configurez la remise et les plages de quantités autorisées."
         size="xl"
         footer={
           <div className="flex gap-3">
@@ -663,40 +717,20 @@ export function WholesalePromoSection() {
             </div>
           )}
 
-          {/* panier_id + optional code */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-[10px] font-bold text-foreground/40 uppercase tracking-widest mb-2 block">
-                ID du panier source (panier_id) *
-              </label>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={panierId}
-                onChange={(e) => setPanierId(e.target.value)}
-                placeholder="Ex: 42"
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-foreground outline-none focus:border-gold transition-all"
-              />
-              <p className="text-[10px] text-foreground/40 mt-1">
-                Panier actif d&apos;un client avec uniquement des articles en gros.
-              </p>
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-foreground/40 uppercase tracking-widest mb-2 block">
-                Code promo (optionnel)
-              </label>
-              <input
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Généré: GROS-XXXXXXXX"
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm font-mono font-bold text-gold tracking-widest outline-none focus:border-gold transition-all placeholder:text-foreground/20 placeholder:font-normal placeholder:tracking-normal"
-              />
-              <p className="text-[10px] text-foreground/40 mt-1">
-                Laissez vide pour une génération automatique.
-              </p>
-            </div>
+          {/* optional code */}
+          <div>
+            <label className="text-[10px] font-bold text-foreground/40 uppercase tracking-widest mb-2 block">
+              Code promo (optionnel)
+            </label>
+            <input
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+              placeholder="Généré: GROS-XXXXXXXX"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm font-mono font-bold text-gold tracking-widest outline-none focus:border-gold transition-all placeholder:text-foreground/20 placeholder:font-normal placeholder:tracking-normal"
+            />
+            <p className="text-[10px] text-foreground/40 mt-1">
+              Laissez vide pour une génération automatique.
+            </p>
           </div>
 
           {/* Mode remise */}
@@ -986,11 +1020,20 @@ export function WholesalePromoSection() {
         description="Configuration complète et état d'utilisation du code."
         size="lg"
         footer={
-          <div className="flex justify-end w-full">
+          <div className="flex justify-between items-center gap-3 w-full">
+            {selectedCode && (
+              <button
+                type="button"
+                onClick={() => handleCopyCode(selectedCode)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold/10 border border-gold/25 text-xs font-semibold text-gold hover:bg-gold/20 transition-all"
+              >
+                <Copy size={13} /> Copier les paramètres
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedCode(null)}
-              className="px-5 border border-white/10 rounded-xl py-2.5 text-xs font-semibold text-foreground/60 hover:bg-white/5 transition-all"
+              className="px-5 border border-white/10 rounded-xl py-2.5 text-xs font-semibold text-foreground/60 hover:bg-white/5 transition-all ml-auto"
             >
               Fermer
             </button>
