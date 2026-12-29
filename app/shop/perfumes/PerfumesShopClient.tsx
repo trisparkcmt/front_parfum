@@ -7,7 +7,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, SlidersHorizontal, X, RotateCcw, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, SlidersHorizontal, X, RotateCcw, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, List, ShoppingBag } from 'lucide-react';
 import { ProductCard } from '@/components/ui/ProductCard';
 import { ProductGridSkeleton } from '@/components/ui/Skeletons';
 import { useCartStore } from '@/store/useCartStore';
@@ -15,11 +15,12 @@ import { useFavoritesStore } from '@/store/useFavoritesStore';
 import { useToastStore } from '@/store/useToastStore';
 import { useTranslation } from 'react-i18next';
 import { productService } from '@/services/productService';
-import { shuffleArray, interleaveArraysWithRatio } from '@/lib/utils';
+import { shuffleArray, interleaveArraysWithRatio, formatPrice } from '@/lib/utils';
 import type { Product, ProduitFiniEssence } from '@/types';
 import { EssenceSizePickerModal } from '@/components/ui/EssenceSizePickerModal';
 import { ProductDetailModal } from '@/components/ui/ProductDetailModal';
 import { HuileDetailModal } from '@/components/ui/HuileDetailModal';
+import { OilsCatalogView } from '@/components/shop/OilsCatalogView';
 
 export default function PerfumesShopClient() {
   const { t, i18n } = useTranslation();
@@ -69,6 +70,8 @@ export default function PerfumesShopClient() {
   });
 
   const [finishedEssenceLoading, setFinishedEssenceLoading] = useState(false);
+  const [oilLayout, setOilLayout] = useState<'grid' | 'list'>('grid');
+  const [showOilsCatalogModal, setShowOilsCatalogModal] = useState(false);
   const [backendCategories, setBackendCategories] = useState<{ id: number; name: string }[]>([]);
 
   const categories = useMemo(() => {
@@ -860,6 +863,29 @@ export default function PerfumesShopClient() {
           </div>
 
           <div className="flex flex-shrink-0 items-center gap-1.5">
+            {activeTab === 'huile' && (
+              <button
+                type="button"
+                onClick={() => setOilLayout((prev) => (prev === 'grid' ? 'list' : 'grid'))}
+                title={
+                  oilLayout === 'grid'
+                    ? (isEn ? 'Switch to listing view' : 'Afficher en liste')
+                    : (isEn ? 'Switch to grid view' : 'Afficher en grille')
+                }
+                className={`flex items-center h-auto gap-2 px-3 sm:px-4 py-3 rounded-xl border text-sm font-semibold uppercase tracking-wider transition-all duration-300 ${
+                  oilLayout === 'list'
+                    ? 'border-gold text-gold bg-gold/5'
+                    : 'border-foreground/10 text-foreground/75 hover:text-foreground hover:bg-foreground/5'
+                }`}
+              >
+                {oilLayout === 'grid' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+                <span className="hidden md:block">
+                  {oilLayout === 'grid'
+                    ? (isEn ? 'Listing' : 'Liste')
+                    : (isEn ? 'Grid' : 'Grille')}
+                </span>
+              </button>
+            )}
             <button
               onClick={() => setShowFilters(!showFilters)}
               className={`flex items-center h-auto gap-2 px-3 sm:px-5 py-3 rounded-xl border text-sm font-semibold uppercase tracking-wider transition-all duration-300 ${
@@ -1034,12 +1060,167 @@ export default function PerfumesShopClient() {
         </p>
       </div>
 
+      {/* Oils Catalog Flyer Banner (only under Huile category) */}
+      {activeTab === 'huile' && (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowOilsCatalogModal(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setShowOilsCatalogModal(true);
+            }
+          }}
+          className="relative w-full h-[220px] sm:h-[250px] lg:h-[280px] mb-6 rounded-2xl overflow-hidden border border-gold/25 group cursor-pointer shadow-lg"
+        >
+          <img
+            src="/catalogue-huiles-flyer.jpg"
+            alt={isEn ? 'Perfume Oils Catalog' : 'Catalogue des huiles de parfum'}
+            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15 flex items-end justify-between p-4 sm:p-6">
+            <div className="space-y-1 max-w-lg">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
+                {isEn ? 'Complete Directory' : 'Répertoire complet'}
+              </p>
+              <p className="text-sm sm:text-base font-semibold text-white">
+                {isEn
+                  ? 'Browse all available perfume oils & order your format directly'
+                  : 'Consultez toutes les huiles disponibles et commandez directement'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowOilsCatalogModal(true);
+              }}
+              className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-gold text-black text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-gold/90 transition-colors shadow-lg shrink-0"
+            >
+              {isEn ? 'View catalog' : 'Voir catalogue'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Catalog Display */}
       {isActiveLoading ? (
         <ProductGridSkeleton count={8} />
       ) : (
         <div>
           <AnimatePresence mode="wait">
+            {activeTab === 'huile' && oilLayout === 'list' ? (
+              <motion.div
+                key={`huile_list_${currentPage}_${activeProducts.length}`}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.25 }}
+                className="w-full"
+              >
+                {activeProducts.length > 0 ? (
+                  <ul className="w-full space-y-2">
+                    {activeProducts.map((product) => {
+                      const families = product.famille_olfactive || [];
+                      const activeVariants = (product.produits_finis || []).filter(
+                        (pf) => pf.actif !== false && pf.prix_actuel > 0
+                      );
+                      const minPrice =
+                        activeVariants.length > 0
+                          ? Math.min(...activeVariants.map((pf) => pf.prix_actuel))
+                          : product.price || 0;
+
+                      return (
+                        <li key={product.id} className="w-full">
+                          <div
+                            onClick={() => openProductModal(product)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openProductModal(product);
+                              }
+                            }}
+                            className="w-full text-left px-4 sm:px-5 py-4 rounded-lg border border-foreground/10 bg-foreground/[0.015] flex items-center justify-between gap-4 hover:bg-foreground/[0.04] hover:border-gold/30 transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <span className="text-base sm:text-lg font-semibold text-foreground">
+                                  {product.name}
+                                </span>
+                                {product.code_reference && (
+                                  <span className="text-[11px] font-mono text-gold bg-gold/10 border border-gold/20 px-2 py-0.5 rounded">
+                                    {product.code_reference}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap text-xs text-foreground/55">
+                                {product.brand && <span>{product.brand}</span>}
+                                {product.genre_cible && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="capitalize">{product.genre_cible}</span>
+                                  </>
+                                )}
+                                {families.length > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-foreground/70">
+                                      {families.join(', ')}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                              {minPrice > 0 && (
+                                <span className="text-xs sm:text-sm font-semibold text-gold tabular-nums whitespace-nowrap">
+                                  {isEn ? 'From ' : 'À partir de '}
+                                  {formatPrice(minPrice)}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleAddToCart(product);
+                                }}
+                                aria-label={isEn ? 'Add to cart' : 'Ajouter au panier'}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gold text-black text-xs font-bold hover:bg-gold/90 transition-colors shrink-0"
+                              >
+                                <ShoppingBag size={14} />
+                                <span className="hidden sm:inline">
+                                  {isEn ? 'Add to cart' : 'Ajouter'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className="w-full py-20 text-center border border-white/5 rounded-2xl bg-white/[0.02]">
+                    <div className="text-foreground/30 text-3xl mb-4 font-light">∅</div>
+                    <div className="text-foreground/50 text-sm font-medium tracking-wide">
+                      {t('no_perfumes_matched')}
+                    </div>
+                    {(activeFiltersCount > 0 || search !== '') && (
+                      <button
+                        onClick={resetFilters}
+                        className="mt-4 text-xs text-gold underline hover:text-gold/80 font-bold uppercase tracking-wider"
+                      >
+                        {t('clear_active_filters')}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            ) : (
             <motion.div
               key={`${activeTab}_${currentPage}_${activeProducts.length}`}
               initial={{ opacity: 0, y: 10 }}
@@ -1084,6 +1265,7 @@ export default function PerfumesShopClient() {
                 </div>
               )}
             </motion.div>
+            )}
           </AnimatePresence>
         </div>
       )}
@@ -1223,6 +1405,13 @@ export default function PerfumesShopClient() {
           />
         )}
       </AnimatePresence>
+
+      {/* ── Full-screen Oils Catalog Modal ──────────────────────────────── */}
+      {showOilsCatalogModal && (
+        <div className="fixed inset-0 z-[85] overflow-y-auto bg-background">
+          <OilsCatalogView onClose={() => setShowOilsCatalogModal(false)} />
+        </div>
+      )}
     </div>
   );
 }
