@@ -14,9 +14,15 @@ import {
   Layers,
 } from 'lucide-react';
 import { api } from '@/services/apiService';
-import { useAuthStore } from '@/store/useAuthStore';
 import { useToastStore } from '@/store/useToastStore';
 import { SlideOver } from '@/components/ui/SlideOver';
+
+interface ApiErrorShape {
+  response?: {
+    status?: number;
+    data?: unknown;
+  };
+}
 
 export interface WholesalePromoCode {
   id: number;
@@ -44,24 +50,28 @@ const wholesalePromoApi = {
     const r = await api.get('orders/admin/codes-promo-gros/');
     return r.data;
   },
-  create: async (data: Record<string, any>) => {
+  create: async (data: Record<string, unknown>) => {
     const r = await api.post('orders/admin/codes-promo-gros/', data);
     return r.data;
   },
 };
 
-function formatApiError(err: any, fallback: string): string {
-  const data = err?.response?.data;
+function formatApiError(err: unknown, fallback: string): string {
+  const data = (err as ApiErrorShape)?.response?.data;
   if (!data) return fallback;
   if (typeof data === 'string') return data;
-  if (typeof data.detail === 'string') return data.detail;
-  if (typeof data.message === 'string') return data.message;
-  const parts = Object.entries(data).map(([key, val]) => {
-    if (Array.isArray(val)) return `${key}: ${val.join(', ')}`;
-    if (val && typeof val === 'object') return `${key}: ${JSON.stringify(val)}`;
-    return `${key}: ${String(val)}`;
-  });
-  return parts.length > 0 ? parts.join(' · ') : fallback;
+  if (typeof data === 'object') {
+    const record = data as Record<string, unknown>;
+    if (typeof record.detail === 'string') return record.detail;
+    if (typeof record.message === 'string') return record.message;
+    const parts = Object.entries(record).map(([key, val]) => {
+      if (Array.isArray(val)) return `${key}: ${val.join(', ')}`;
+      if (val && typeof val === 'object') return `${key}: ${JSON.stringify(val)}`;
+      return `${key}: ${String(val)}`;
+    });
+    if (parts.length > 0) return parts.join(' · ');
+  }
+  return fallback;
 }
 
 function formatAmount(val?: string | number | null): string {
@@ -105,12 +115,10 @@ function WholesaleStatusChip({
 }
 
 export function WholesalePromoSection() {
-  const user = useAuthStore((s) => s.user);
-  const isSuperuser = Boolean(user?.is_superuser);
   const { addToast } = useToastStore();
 
   const [codes, setCodes] = useState<WholesalePromoCode[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedCode, setSelectedCode] = useState<WholesalePromoCode | null>(null);
@@ -143,7 +151,6 @@ export function WholesalePromoSection() {
   const [montantEssences, setMontantEssences] = useState('');
 
   const fetchWholesaleCodes = useCallback(async () => {
-    if (!isSuperuser) return;
     setLoading(true);
     setForbidden(false);
     try {
@@ -151,8 +158,8 @@ export function WholesalePromoSection() {
       setCodes(
         data?.results ?? data?.resultats ?? (Array.isArray(data) ? data : [])
       );
-    } catch (err: any) {
-      if (err?.response?.status === 403) {
+    } catch (err: unknown) {
+      if ((err as ApiErrorShape)?.response?.status === 403) {
         setForbidden(true);
       } else {
         addToast(
@@ -163,11 +170,37 @@ export function WholesalePromoSection() {
     } finally {
       setLoading(false);
     }
-  }, [isSuperuser, addToast]);
+  }, [addToast]);
 
   useEffect(() => {
-    fetchWholesaleCodes();
-  }, [fetchWholesaleCodes]);
+    let active = true;
+    wholesalePromoApi
+      .list()
+      .then((data) => {
+        if (!active) return;
+        setForbidden(false);
+        setCodes(
+          data?.results ?? data?.resultats ?? (Array.isArray(data) ? data : [])
+        );
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if ((err as ApiErrorShape)?.response?.status === 403) {
+          setForbidden(true);
+        } else {
+          addToast(
+            'Erreur lors du chargement des codes promo de vente en gros',
+            'error'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [addToast]);
 
   const resetForm = () => {
     setFormError(null);
@@ -221,7 +254,7 @@ export function WholesalePromoSection() {
       return;
     }
 
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       panier_id: parsedPanierId,
       mode_remise: modeRemise,
       est_actif: estActif,
@@ -354,7 +387,7 @@ export function WholesalePromoSection() {
         `Code promo gros ${created?.code ? `(${created.code}) ` : ''}créé avec succès`,
         'success'
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       const msg = formatApiError(
         err,
         'Erreur lors de la création du code promo gros'
@@ -435,7 +468,7 @@ export function WholesalePromoSection() {
               Codes Promo — Vente en Gros
             </h2>
             <span className="inline-flex items-center gap-1 rounded-full bg-gold/10 border border-gold/25 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">
-              <Lock size={10} /> Superutilisateur
+              <Package size={10} /> Remise fixe
             </span>
           </div>
           <p className="text-sm text-foreground/45 mt-0.5">
@@ -443,7 +476,7 @@ export function WholesalePromoSection() {
           </p>
         </div>
 
-        {isSuperuser && !forbidden && (
+        {!forbidden && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -465,7 +498,7 @@ export function WholesalePromoSection() {
       </div>
 
       {/* Superuser restriction notice */}
-      {!isSuperuser || forbidden ? (
+      {forbidden ? (
         <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex items-start gap-3">
           <Lock size={16} className="text-amber-400 mt-0.5 shrink-0" />
           <div className="text-xs">
