@@ -6,7 +6,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import {
   User, Mail, Phone, MapPin,
   Languages, Banknote, Palette,
-  ChevronRight, Edit2, Shield, Bell, Loader2
+  ChevronRight, Edit2, Shield, Bell, Loader2, Droplets
 } from 'lucide-react';
 import { BackButton } from '@/components/ui/BackButton';
 import { useTranslation } from 'react-i18next';
@@ -108,6 +108,21 @@ export default function ServeuseProfilePage() {
               </div>
             </div>
           </div>
+          </Link>
+          <Link
+            href="/tablette/huiles"
+            className="w-full flex items-center justify-between px-5 py-4 hover:bg-white/5 transition-all group"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-gold/10 flex items-center justify-center text-gold">
+                <Droplets size={18} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Catalogue Huiles (Tablette)</p>
+                <p className="text-[11px] text-foreground/40">Afficher la liste des huiles disponibles en boutique</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-foreground/20 group-hover:text-gold group-hover:translate-x-0.5 transition-all" />
           </Link>
           <button
             onClick={() => setShowEditModal(true)}

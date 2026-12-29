@@ -43,9 +43,10 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const isAuth = pathname === '/login' || pathname === '/register';
   const isAtelier = pathname === '/numba/atelier';
   const isAiConsultant = pathname?.startsWith('/numba/ai-consultant');
-  const shouldHideNav = isDashboard || isAuth || isAtelier || isAiConsultant;
+  const isTablette = pathname?.startsWith('/tablette');
+  const shouldHideNav = isDashboard || isAuth || isAtelier || isAiConsultant || isTablette;
   const shouldHideFooter = shouldHideNav;
-  const canPullToRefresh = !isDashboard && !isAuth && !isAiConsultant;
+  const canPullToRefresh = !isDashboard && !isAuth && !isAiConsultant && !isTablette;
 
   return (
     <div className="flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
