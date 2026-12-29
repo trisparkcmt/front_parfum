@@ -15,8 +15,20 @@ import {
   Clock,
   Tag,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { productService } from '@/services/productService';
+import { formatPrice } from '@/lib/utils';
 import type { Product } from '@/types';
+
+function getLowestFormatPrice(oil: Product): number {
+  const activeVariants = (oil.produits_finis || []).filter(
+    (pf) => pf.actif !== false && pf.prix_actuel > 0
+  );
+  if (activeVariants.length > 0) {
+    return Math.min(...activeVariants.map((pf) => pf.prix_actuel));
+  }
+  return oil.price || 0;
+}
 
 async function fetchAllMotherBoutiqueOils(): Promise<Product[]> {
   const collected: Product[] = [];
@@ -63,6 +75,8 @@ async function fetchAllMotherBoutiqueOils(): Promise<Product[]> {
 }
 
 export default function TabletteOilsPage() {
+  const { i18n } = useTranslation();
+  const isEn = i18n.language?.startsWith('en');
   const [oils, setOils] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -222,15 +236,16 @@ export default function TabletteOilsPage() {
             </p>
           </div>
         ) : (
-          <ul className="w-full divide-y divide-foreground/10">
+          <ul className="w-full px-4 sm:px-6 py-4 space-y-2">
             {filteredOils.map((oil) => {
               const families = oil.famille_olfactive || [];
+              const minPrice = getLowestFormatPrice(oil);
               return (
                 <li key={oil.id} className="w-full">
                   <button
                     type="button"
                     onClick={() => setSelectedOil(oil)}
-                    className="w-full text-left px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 hover:bg-foreground/[0.04] active:bg-foreground/[0.08] transition-colors"
+                    className="w-full text-left px-4 sm:px-5 py-4 rounded-lg border border-foreground/10 bg-foreground/[0.015] flex items-center justify-between gap-4 hover:bg-foreground/[0.04] hover:border-gold/30 active:bg-foreground/[0.08] transition-colors"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2.5 flex-wrap">
@@ -263,10 +278,18 @@ export default function TabletteOilsPage() {
                       </div>
                     </div>
 
-                    <ChevronRight
-                      size={20}
-                      className="text-foreground/30 shrink-0"
-                    />
+                    <div className="flex items-center gap-3 shrink-0">
+                      {minPrice > 0 && (
+                        <span className="text-xs sm:text-sm font-semibold text-gold tabular-nums whitespace-nowrap">
+                          {isEn ? 'From ' : 'À partir de '}
+                          {formatPrice(minPrice)}
+                        </span>
+                      )}
+                      <ChevronRight
+                        size={20}
+                        className="text-foreground/30 shrink-0"
+                      />
+                    </div>
                   </button>
                 </li>
               );
@@ -305,6 +328,12 @@ export default function TabletteOilsPage() {
                     : ''}
                   {selectedOil.intensite ? ` · Intensité ${selectedOil.intensite}` : ''}
                 </p>
+                {getLowestFormatPrice(selectedOil) > 0 && (
+                  <p className="text-sm font-semibold text-gold tabular-nums pt-0.5">
+                    {isEn ? 'From ' : 'À partir de '}
+                    {formatPrice(getLowestFormatPrice(selectedOil))}
+                  </p>
+                )}
               </div>
 
               <button
