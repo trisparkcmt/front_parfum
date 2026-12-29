@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Search,
   X,
+  ChevronLeft,
   ChevronRight,
   Droplets,
   Loader2,
@@ -74,6 +75,8 @@ async function fetchAllMotherBoutiqueOils(): Promise<Product[]> {
   return collected;
 }
 
+const PAGE_SIZE = 100;
+
 export default function TabletteOilsPage() {
   const { i18n } = useTranslation();
   const isEn = i18n.language?.startsWith('en');
@@ -81,6 +84,7 @@ export default function TabletteOilsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedOil, setSelectedOil] = useState<Product | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -108,6 +112,7 @@ export default function TabletteOilsPage() {
   const handleRefresh = () => {
     setLoading(true);
     setError(null);
+    setCurrentPage(1);
     setRefreshTick((t) => t + 1);
   };
 
@@ -135,6 +140,19 @@ export default function TabletteOilsPage() {
       return haystack.includes(q);
     });
   }, [oils, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOils.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOils = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredOils.slice(start, start + PAGE_SIZE);
+  }, [filteredOils, safePage]);
+
+  const handlePageChange = (page: number) => {
+    const next = Math.max(1, Math.min(page, totalPages));
+    setCurrentPage(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="min-h-screen w-full bg-background text-foreground flex flex-col">
@@ -191,14 +209,20 @@ export default function TabletteOilsPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="Rechercher une huile par nom, marque, note ou famille..."
               className="w-full bg-foreground/5 border border-foreground/10 rounded-2xl pl-11 pr-11 py-3.5 text-base text-foreground placeholder:text-foreground/35 outline-none focus:border-gold transition-colors"
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  setSearch('');
+                  setCurrentPage(1);
+                }}
                 aria-label="Effacer la recherche"
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-foreground/45 hover:text-foreground hover:bg-foreground/10 transition-colors"
               >
@@ -236,8 +260,9 @@ export default function TabletteOilsPage() {
             </p>
           </div>
         ) : (
-          <ul className="w-full px-4 sm:px-6 py-4 space-y-2">
-            {filteredOils.map((oil) => {
+          <>
+            <ul className="w-full px-4 sm:px-6 py-4 space-y-2">
+              {paginatedOils.map((oil) => {
               const families = oil.famille_olfactive || [];
               const minPrice = getLowestFormatPrice(oil);
               return (
@@ -294,7 +319,36 @@ export default function TabletteOilsPage() {
                 </li>
               );
             })}
-          </ul>
+            </ul>
+
+            {totalPages > 1 && (
+              <div className="px-4 sm:px-6 pb-8 pt-2 flex items-center justify-between gap-4 border-t border-foreground/10">
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(safePage - 1)}
+                  disabled={safePage <= 1}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-foreground/10 text-xs font-semibold text-foreground/75 hover:bg-foreground/5 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                >
+                  <ChevronLeft size={16} />
+                  {isEn ? 'Previous' : 'Précédent'}
+                </button>
+                <span className="text-xs font-medium text-foreground/60 tabular-nums">
+                  {isEn
+                    ? `Page ${safePage} of ${totalPages}`
+                    : `Page ${safePage} sur ${totalPages}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(safePage + 1)}
+                  disabled={safePage >= totalPages}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-foreground/10 text-xs font-semibold text-foreground/75 hover:bg-foreground/5 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                >
+                  {isEn ? 'Next' : 'Suivant'}
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
 
@@ -357,6 +411,49 @@ export default function TabletteOilsPage() {
                 </p>
               </div>
             )}
+
+            {/* Available Formats */}
+            {(() => {
+              const availableFormats = (selectedOil.produits_finis || [])
+                .filter((pf) => pf.actif !== false && pf.stock_disponible > 0)
+                .sort((a, b) => a.taille_ml - b.taille_ml);
+              if (availableFormats.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-widest text-foreground/45">
+                    {isEn ? 'Available Formats' : 'Formats disponibles'}
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {availableFormats.map((pf) => {
+                      const promoOld = pf.prix_promotionnel
+                        ? parseFloat(pf.prix_promotionnel)
+                        : 0;
+                      const hasDiscount = promoOld > pf.prix_actuel;
+                      return (
+                        <div
+                          key={pf.id}
+                          className="rounded-lg border border-foreground/10 bg-foreground/[0.02] px-3 py-2.5 flex flex-col gap-0.5"
+                        >
+                          <span className="text-xs font-bold text-foreground">
+                            {pf.taille_ml} ml
+                          </span>
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-gold tabular-nums">
+                              {formatPrice(pf.prix_actuel)}
+                            </span>
+                            {hasDiscount && (
+                              <span className="text-[10px] text-foreground/40 line-through tabular-nums">
+                                {formatPrice(promoOld)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Olfactory Families */}
             {selectedOil.famille_olfactive &&
