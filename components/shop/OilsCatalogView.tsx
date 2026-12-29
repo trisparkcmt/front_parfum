@@ -91,7 +91,7 @@ interface OilsCatalogViewProps {
 export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) {
   const { i18n } = useTranslation();
   const isEn = i18n.language?.startsWith('en');
-  const { addFinishedEssence } = useCartStore();
+  const { addProduct } = useCartStore();
   const { addToast } = useToastStore();
 
   const [oils, setOils] = useState<Product[]>(initialOils ?? []);
@@ -165,6 +165,8 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
         images: essence.images,
         brand: essence.brand,
         inStock: variant.stock_disponible > 0,
+        volume: `${variant.taille_ml}ml`,
+        taille_ml: variant.taille_ml,
         rating: essence.rating,
         reviews: essence.reviews,
         stock_total_ml: essence.stock_total_ml,
@@ -172,7 +174,7 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
         slug: essence.slug,
         createdAt: essence.createdAt,
       };
-      await addFinishedEssence(variant.id, quantity, productPayload);
+      await addProduct(productPayload, quantity, { silent: true });
     }
     setPickerOil(null);
     addToast(
