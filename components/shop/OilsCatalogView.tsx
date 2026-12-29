@@ -103,6 +103,17 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
   const [pickerOil, setPickerOil] = useState<Product | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
+  const isAnyPopupOpen = Boolean(selectedOil || pickerOil);
+
+  useEffect(() => {
+    if (!isAnyPopupOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isAnyPopupOpen]);
+
   useEffect(() => {
     if (initialOils && initialOils.length > 0 && refreshTick === 0) {
       return;
@@ -224,7 +235,11 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
   };
 
   return (
-    <div className="min-h-screen w-full bg-background text-foreground flex flex-col">
+    <div
+      className={`min-h-screen w-full bg-background text-foreground flex flex-col ${
+        isAnyPopupOpen ? 'h-screen overflow-hidden' : ''
+      }`}
+    >
       {/* Sticky Top Header & Search */}
       <header className="sticky top-0 z-30 w-full bg-background/95 backdrop-blur-md border-b border-foreground/10">
         <div className="w-full px-4 sm:px-6 py-4 space-y-3">
@@ -427,12 +442,10 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
                             setPickerOil(oil);
                           }}
                           aria-label={isEn ? 'Add to cart' : 'Ajouter au panier'}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gold text-black text-xs font-bold hover:bg-gold/90 transition-colors shrink-0"
+                          className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-gold text-black text-xs sm:text-sm font-bold hover:bg-gold/90 transition-colors shrink-0 shadow-sm"
                         >
-                          <ShoppingBag size={14} />
-                          <span className="hidden sm:inline">
-                            {isEn ? 'Add' : 'Ajouter'}
-                          </span>
+                          <ShoppingBag size={16} />
+                          <span>{isEn ? 'Add' : 'Ajouter'}</span>
                         </button>
                       </div>
                     </div>
@@ -475,7 +488,7 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
       {/* Oil Detail Modal */}
       {selectedOil && (
         <div
-          className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[130] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setSelectedOil(null)}
         >
           <div
@@ -733,7 +746,7 @@ export function OilsCatalogView({ onClose, initialOils }: OilsCatalogViewProps) 
 
       {/* Format Selector Modal */}
       {pickerOil && (
-        <div className="relative z-[100]">
+        <div className="relative z-[140]">
           <EssenceSizePickerModal
             product={pickerOil}
             onConfirm={handleConfirmFormat}

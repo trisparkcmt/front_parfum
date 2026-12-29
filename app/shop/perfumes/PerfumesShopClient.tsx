@@ -72,6 +72,15 @@ export default function PerfumesShopClient() {
   const [finishedEssenceLoading, setFinishedEssenceLoading] = useState(false);
   const [oilLayout, setOilLayout] = useState<'grid' | 'list'>('grid');
   const [showOilsCatalogModal, setShowOilsCatalogModal] = useState(false);
+
+  useEffect(() => {
+    if (!showOilsCatalogModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showOilsCatalogModal]);
   const [backendCategories, setBackendCategories] = useState<{ id: number; name: string }[]>([]);
 
   const categories = useMemo(() => {
@@ -1077,7 +1086,7 @@ export default function PerfumesShopClient() {
           <img
             src="/catalogue-huiles-flyer.jpg"
             alt={isEn ? 'Perfume Oils Catalog' : 'Catalogue des huiles de parfum'}
-            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
+            className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15 flex items-end justify-between p-4 sm:p-6">
             <div className="space-y-1 max-w-lg">
@@ -1408,7 +1417,7 @@ export default function PerfumesShopClient() {
 
       {/* ── Full-screen Oils Catalog Modal ──────────────────────────────── */}
       {showOilsCatalogModal && (
-        <div className="fixed inset-0 z-[85] overflow-y-auto bg-background">
+        <div className="fixed inset-0 z-[120] overflow-y-auto bg-background">
           <OilsCatalogView onClose={() => setShowOilsCatalogModal(false)} />
         </div>
       )}
