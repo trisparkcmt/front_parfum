@@ -164,7 +164,14 @@ export default function POSPage() {
   const [isSuccess, setIsSuccess] = useState(false);
   const [lastOrderNumber, setLastOrderNumber] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { addToast } = useToastStore();
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    };
+  }, []);
 
   /* ── Atelier state & logic — commented out along with the tab, kept for restoration ──
 
@@ -573,7 +580,8 @@ export default function POSPage() {
         }),
         'success'
       );
-      setTimeout(() => setIsSuccess(false), 4000);
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      successTimerRef.current = setTimeout(() => setIsSuccess(false), 1500);
     } catch (error: any) {
       console.error('Order creation error:', error);
       const msg =
@@ -592,37 +600,13 @@ export default function POSPage() {
     searchInputRef.current?.focus();
   };
 
-  if (isSuccess) {
-    return (
-      <div className="h-screen overflow-hidden bg-background flex items-center justify-center p-4">
-        <div className="text-center space-y-4 max-w-md w-full rounded-xl border border-white/10 bg-white/[0.02] p-8">
-          <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-full bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/20 flex items-center justify-center">
-              <CheckCircle className="w-8 h-8 text-emerald-400" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/35 block">
-              {t('pos_confirmation', { defaultValue: isEn ? 'Confirmation' : 'Confirmation' })}
-            </span>
-            <h1 className="text-xl font-semibold text-foreground">
-              {t('pos_order_validated', { defaultValue: isEn ? 'Order validated' : 'Commande validée' })}
-            </h1>
-            <p className="text-xs font-mono text-gold pt-1">{lastOrderNumber}</p>
-          </div>
-          <p className="text-xs text-foreground/50 leading-relaxed">
-            {t('pos_inventory_updated', {
-              defaultValue: isEn ? 'Inventory was updated automatically.' : 'L\'inventaire a été mis à jour automatiquement.',
-            })}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="h-screen overflow-hidden bg-background flex flex-col font-sans">
-      <main className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4 pb-6 flex flex-col space-y-4">
+    <div className="h-screen overflow-hidden bg-background flex flex-col font-sans relative">
+      <main
+        className={`flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4 pb-6 flex flex-col space-y-4 transition-all duration-150 ${
+          isSuccess ? 'blur-sm pointer-events-none select-none' : ''
+        }`}
+      >
         {/* Header Strip */}
         <div className="shrink-0 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1194,6 +1178,35 @@ export default function POSPage() {
           </section>
         </div>
       </main>
+
+      {isSuccess && (
+        <div
+          onClick={() => setIsSuccess(false)}
+          className="fixed inset-0 z-50 bg-black/20 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150"
+        >
+          <div className="text-center space-y-3 max-w-sm w-full rounded-2xl border border-white/15 bg-background/85 backdrop-blur-xl p-6 shadow-2xl">
+            <div className="flex justify-center">
+              <div className="w-14 h-14 rounded-full bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/30 flex items-center justify-center">
+                <CheckCircle className="w-7 h-7 text-emerald-400" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-foreground/45 block">
+                {t('pos_confirmation', { defaultValue: isEn ? 'Confirmation' : 'Confirmation' })}
+              </span>
+              <h2 className="text-lg font-semibold text-foreground">
+                {t('pos_order_validated', { defaultValue: isEn ? 'Order validated' : 'Commande validée' })}
+              </h2>
+              <p className="text-xs font-mono text-gold pt-0.5">{lastOrderNumber}</p>
+            </div>
+            <p className="text-xs text-foreground/60 leading-relaxed">
+              {t('pos_inventory_updated', {
+                defaultValue: isEn ? 'Inventory was updated automatically.' : "L'inventaire a été mis à jour automatiquement.",
+              })}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

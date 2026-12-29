@@ -130,7 +130,7 @@ export default function TabletteOilsPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <Link
-                href="/dashboard/serveuse/profile"
+                href="/dashboard/profile"
                 className="p-2.5 rounded-xl border border-foreground/10 hover:bg-foreground/5 text-foreground/70 transition-colors shrink-0"
                 title="Retour au profil"
               >

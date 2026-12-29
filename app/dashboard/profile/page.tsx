@@ -11,7 +11,7 @@ import {
   User, Mail, Phone, MapPin, Calendar, Edit2, Lock,
   Globe, Sun, Moon, Palette, ChevronRight, LogOut, Loader2,
   LayoutGrid, ShoppingCart, Sparkles, BadgeCheck, Download,
-  Heart, Info, MoreHorizontal,
+  Heart, Info, MoreHorizontal, Store, Droplets,
   X,
 } from 'lucide-react';
 
@@ -110,7 +110,7 @@ function StatusBadge({ role }: { role: string }) {
       case 'partner':
         return isEn ? 'Partner' : 'Prestataire';
       case 'serveuse':
-        return isEn ? 'Store Staff' : 'Boutique';
+        return isEn ? 'Collaborator' : 'Collaborateur(trice)';
       default:
         return r;
     }
@@ -318,10 +318,10 @@ export default function ProfilePage() {
   const userRoles: UserRole[] =
     user?.roles || (user?.role ? [user.role] : (['client'] as UserRole[]));
   const isPartner = userRoles.includes('partner');
-  const isStaff = userRoles.some((r) => ['serveuse', 'superadmin', 'delivery'].includes(r));
+  const isAdminOrServeuse = userRoles.some((r) => ['serveuse', 'superadmin'].includes(r));
 
   useEffect(() => {
-    if (!user?.id || isPartner || isStaff) return;
+    if (!user?.id || isAdminOrServeuse) return;
     let isCurrent = true;
     boutiqueService.getPortefeuille()
       .then(() => {
@@ -331,11 +331,10 @@ export default function ProfilePage() {
         if (isCurrent) setBoutiqueAccess({ userId: user.id, allowed: false });
       });
     return () => { isCurrent = false; };
-  }, [user?.id, isPartner, isStaff]);
+  }, [user?.id, isAdminOrServeuse]);
 
-  const hasBoutiqueDashboard = isPartner || (
-    boutiqueAccess?.userId === user?.id && boutiqueAccess?.allowed === true
-  );
+  const isBoutique = boutiqueAccess?.userId === user?.id && boutiqueAccess?.allowed === true;
+  const hasBoutiqueDashboard = isPartner || isBoutique;
 
   const accessibleDashboards = DASHBOARD_OPTIONS.filter((d) =>
     d.id === 'boutique'
@@ -460,7 +459,7 @@ export default function ProfilePage() {
         <div className="relative z-20 nav:col-span-4 space-y-6 nav:sticky nav:top-6">
           {/* USER PROFILE CARD */}
           <Panel className="p-6 relative">
-            {!isStaff && (
+            {!isAdminOrServeuse && (!isPartner || !isBoutique) && (
               <div className="absolute right-3 top-3 z-50">
                 <div ref={partnerMenuRef} className="relative">
                   <button
@@ -473,45 +472,51 @@ export default function ProfilePage() {
                   </button>
 
                   {showPartnerMenu && (
-                    <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-foreground/10 bg-background/95 p-2 shadow-2xl shadow-black/20 backdrop-blur-sm">
-                      {isPartner ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowPartnerMenu(false);
-                            router.push('/dashboard/partner');
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
-                        >
-                          <Sparkles size={14} className="shrink-0 text-gold" />
-                          <span>{isEn ? 'Partner dashboard' : 'Espace prestataire'}</span>
-                        </button>
-                      ) : !hasPendingPartnerApplication ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowPartnerMenu(false);
-                            router.push('/apply/prestataire');
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
-                        >
-                          <Sparkles size={14} className="text-gold shrink-0" />
-                          <div>
-                            <p className="font-medium">{t('become_partner', { defaultValue: isEn ? 'Become a Partner' : 'Devenir Prestataire' })}</p>
-                            <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Earn commissions on affiliated sales' : 'Gagnez des commissions sur vos ventes affiliées'}</p>
-                          </div>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleCancelPartnerApplication}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-500/5"
-                        >
-                          <X size={14} />
-                          <span>{isEn ? 'Cancel partner application' : 'Annuler ma demande prestataire'}</span>
-                        </button>
+                    <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-foreground/10 bg-background/95 p-2 shadow-2xl shadow-black/20 backdrop-blur-sm space-y-1">
+                      {!isPartner && (
+                        !hasPendingPartnerApplication ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPartnerMenu(false);
+                              router.push('/apply/prestataire');
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
+                          >
+                            <Sparkles size={14} className="text-gold shrink-0" />
+                            <div>
+                              <p className="font-medium">{t('become_partner', { defaultValue: isEn ? 'Become a Partner' : 'Devenir Prestataire' })}</p>
+                              <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Earn commissions on affiliated sales' : 'Gagnez des commissions sur vos ventes affiliées'}</p>
+                            </div>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleCancelPartnerApplication}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-500/5"
+                          >
+                            <X size={14} />
+                            <span>{isEn ? 'Cancel partner application' : 'Annuler ma demande prestataire'}</span>
+                          </button>
+                        )
                       )}
 
+                      {!isBoutique && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowPartnerMenu(false);
+                            router.push('/apply/boutique');
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-foreground/5"
+                        >
+                          <Store size={14} className="text-gold shrink-0" />
+                          <div>
+                            <p className="font-medium">{t('become_boutique', { defaultValue: isEn ? 'Become a Boutique' : 'Devenir Boutique' })}</p>
+                            <p className="text-[10px] text-foreground/40 mt-0.5">{isEn ? 'Sell your products on the platform' : 'Vendez vos produits sur la plateforme'}</p>
+                          </div>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -696,25 +701,45 @@ export default function ProfilePage() {
                   <ChevronRight size={16} className="text-foreground/35 group-hover:text-gold group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
                 </Link>
 
-                {/* POS CARD (IF SERVEUSE) */}
+                {/* POS CARD & TABLET OILS CATALOG (IF SERVEUSE) */}
                 {userRoles.includes('serveuse') && (
-                  <Link
-                    href="/dashboard/pos"
-                    className="shadow-black/30  shadow-sm group flex items-start gap-3.5 p-4 rounded-xl border border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/[0.05] transition-colors"
-                  >
-                    <div className="w-8 h-8 rounded-lg border border-foreground/10 bg-foreground/5 flex items-center justify-center text-gold shrink-0">
-                      <ShoppingCart size={16} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-sm text-foreground group-hover:text-gold transition-colors truncate">
-                        {isEn ? 'Point of Sale (POS)' : 'Point de Vente'}
-                      </p>
-                      <p className="text-[11px] text-foreground/40 mt-1 truncate">
-                        {isEn ? 'In-store checkout interface' : 'Interface de vente en direct (POS)'}
-                      </p>
-                    </div>
-                    <ChevronRight size={16} className="text-foreground/35 group-hover:text-gold group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
-                  </Link>
+                  <>
+                    <Link
+                      href="/dashboard/pos"
+                      className="shadow-black/30  shadow-sm group flex items-start gap-3.5 p-4 rounded-xl border border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/[0.05] transition-colors"
+                    >
+                      <div className="w-8 h-8 rounded-lg border border-foreground/10 bg-foreground/5 flex items-center justify-center text-gold shrink-0">
+                        <ShoppingCart size={16} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-sm text-foreground group-hover:text-gold transition-colors truncate">
+                          {isEn ? 'Point of Sale (POS)' : 'Point de Vente'}
+                        </p>
+                        <p className="text-[11px] text-foreground/40 mt-1 truncate">
+                          {isEn ? 'In-store checkout interface' : 'Interface de vente en direct (POS)'}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} className="text-foreground/35 group-hover:text-gold group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                    </Link>
+
+                    <Link
+                      href="/tablette/huiles"
+                      className="shadow-black/30 shadow-sm group flex items-start gap-3.5 p-4 rounded-xl border border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/[0.05] transition-colors"
+                    >
+                      <div className="w-8 h-8 rounded-lg border border-foreground/10 bg-foreground/5 flex items-center justify-center text-gold shrink-0">
+                        <Droplets size={16} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-sm text-foreground group-hover:text-gold transition-colors truncate">
+                          {isEn ? 'Oils Catalog (Tablet)' : 'Catalogue Huiles (Tablette)'}
+                        </p>
+                        <p className="text-[11px] text-foreground/40 mt-1 truncate">
+                          {isEn ? 'Available oils list for in-store tablet' : 'Liste des huiles disponibles en boutique'}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} className="text-foreground/35 group-hover:text-gold group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                    </Link>
+                  </>
                 )}
               </div>
             </div>
